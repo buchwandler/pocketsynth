@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from ._onnxvoice import ResolvedVoicePrompt
+from ._voicefolio import ResolvedVoicePrompt
 from .audio import as_float32_mono
 from .errors import VoicePromptError
 from .voice_prompts import VoicePromptInfo
@@ -211,7 +211,7 @@ def prepare_voice(
         isinstance(source, str) and _is_managed_voice_prompt_ref(source)
     ):
         if managed_voice_resolver is None:
-            raise VoicePromptError("Managed voice prompts require a configured OnnxVoice resolver")
+            raise VoicePromptError("Managed voice prompts require a configured Voicefolio resolver")
         prompt = managed_voice_resolver(source)
         managed_info = VoicePromptInfo(
             ref=prompt.ref,

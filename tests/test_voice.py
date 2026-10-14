@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from pocketsynth._onnxvoice import ResolvedVoicePrompt
+from pocketsynth._voicefolio import ResolvedVoicePrompt
 from pocketsynth.errors import VoicePromptError
 from pocketsynth.voice import (
     PreparedVoice,

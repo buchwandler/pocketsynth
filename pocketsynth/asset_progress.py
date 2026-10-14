@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, TextIO
 
-ProgressPhase = Literal["catalog", "download", "verify", "install"]
+ProgressPhase = Literal["catalog", "cache", "download", "verify", "install"]
 AssetProgressCallback = Callable[["AssetProgressEvent"], None]
 
 

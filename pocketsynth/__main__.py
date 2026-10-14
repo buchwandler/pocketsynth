@@ -91,7 +91,7 @@ def _voices_list(args: argparse.Namespace) -> int:
             license=args.license,
         )
     except Exception as exc:
-        print(f"FAIL voice prompt catalog: {exc}", file=sys.stderr)
+        print(f"FAIL Voicefolio voice prompt catalog: {exc}", file=sys.stderr)
         return 1
     print("REF\tDATASET\tVARIANT\tLICENSE\tSOURCE_PATH")
     for prompt in prompts:
@@ -104,6 +104,14 @@ def _voices_list(args: argparse.Namespace) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     failures = 0
+    print("Managed reference voice catalog and WAV cache: Voicefolio")
+    print("Pocket model bundle/runtime: OnnxVoice")
+    try:
+        voicefolio = import_module("voicefolio")
+        print(f"Voicefolio: {voicefolio.__version__}")
+    except Exception as exc:
+        print(f"FAIL Voicefolio import: {exc}")
+        failures += 1
     onnxvoice: Any = None
     try:
         onnxvoice = import_module("onnxvoice")
@@ -224,7 +232,11 @@ def main(argv: list[str] | None = None) -> int:
     synth.add_argument("--output", type=Path, required=True)
     synth.add_argument("--cache-dir", type=Path)
     synth.add_argument("--offline", action="store_true")
-    synth.add_argument("--refresh-catalog", action="store_true")
+    synth.add_argument(
+        "--refresh-catalog",
+        action="store_true",
+        help="refresh the Pocket model bundle catalog only; voice catalogs are package-versioned",
+    )
     synth.add_argument("--force-download", action="store_true")
     synth.add_argument("text")
 
@@ -238,10 +250,10 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--offline", action="store_true")
     check.add_argument("--provider", action="append", dest="providers")
 
-    voices = sub.add_parser("voices", help="discover managed voice prompts")
+    voices = sub.add_parser("voices", help="browse managed Voicefolio reference voices")
     voices_sub = voices.add_subparsers(dest="voices_command", required=True)
     voices_list = voices_sub.add_parser(
-        "list", help="list cataloged prompts without downloading audio"
+        "list", help="list Voicefolio prompts without downloading WAVs"
     )
     voices_list.add_argument("--cache-dir", type=Path)
     voices_list.add_argument("--offline", action="store_true")

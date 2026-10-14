@@ -42,7 +42,7 @@ python examples/kyutai_voice.py --pin-prompt \
   --output example-artifacts/kyutai-casual-pinned.wav
 ```
 
-The default prepares the current catalog identity for `kyutai-tts-voices:alba-mackenna/casual`. `--pin-prompt` calls `inspect_voice_prompt()` before opening the runtime, then passes the resulting `VoicePromptInfo` to `prepare_voice()`. Inspection reads metadata only. Pinned preparation verifies the source SHA-256 and prompt revision before OnnxVoice fetches the WAV; a changed prompt raises `VoicePromptChangedError`. `PreparedVoice.voice_prompt` retains prompt provenance, while `bundle_revision` remains the model revision. The catalog WAV SHA and normalized prepared-audio fingerprint are distinct. After the bundle and prompt are cached, run either mode with `--offline` to reuse them without network access. The CLI accepts the same managed reference:
+The default prepares the current catalog identity for `kyutai-tts-voices:alba-mackenna/casual`. `--pin-prompt` calls `inspect_voice_prompt()` before opening the runtime, then passes the resulting `VoicePromptInfo` to `prepare_voice()`. Inspection reads metadata only. Pinned preparation verifies the source SHA-256 and prompt revision before Voicefolio fetches the WAV; a changed prompt raises `VoicePromptChangedError`. `PreparedVoice.voice_prompt` retains prompt provenance, while `bundle_revision` remains the model revision. The catalog WAV SHA and normalized prepared-audio fingerprint are distinct. After the bundle and prompt are cached, run either mode with `--offline` to reuse them without network access. The CLI accepts the same managed reference:
 
 ```bash
 pocketsynth synthesize \

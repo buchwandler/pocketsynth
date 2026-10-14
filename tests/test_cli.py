@@ -149,6 +149,8 @@ def test_check_reports_available_provider(capsys) -> None:
     assert main(["check", "--provider", "CPUExecutionProvider"]) == 0
     output = capsys.readouterr().out
     assert "OnnxVoice:" in output
+    assert "Voicefolio:" in output
+    assert "Managed reference voice catalog and WAV cache: Voicefolio" in output
     assert "ORT providers:" in output
 
 
@@ -219,6 +221,8 @@ def test_synthesize_cli_documents_sentence_split_modes(capsys) -> None:
     help_text = " ".join(capsys.readouterr().out.split())
     assert "--sentence-split {phrasplit,none}" in help_text
     assert "Phrasplit's lightweight regex backend (no spaCy)" in help_text
+    assert "--refresh-catalog" in help_text
+    assert "refresh the Pocket model bundle catalog only" in help_text
     assert "none" in help_text
 
 

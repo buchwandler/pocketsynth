@@ -1,4 +1,4 @@
-"""Synthesize with a cataloged Kyutai reference prompt, without manual downloading."""
+"""Synthesize with a Voicefolio-cataloged Kyutai reference prompt, without manual downloading."""
 
 from __future__ import annotations
 

@@ -55,6 +55,7 @@ def test_strict_public_import_does_not_load_convenience_or_text_split() -> None:
         "assert all((PocketRuntime, SynthesisRequest, VoicePromptInfo, list_voice_prompts, inspect_voice_prompt, DiscoveredVoice, DiscoveredBundle, discover_bundles, runtime_identity)); "
         "assert 'onnxvoice' not in sys.modules; "
         "assert 'pocketsynth.convenience' not in sys.modules; "
+        "assert 'voicefolio' not in sys.modules; "
         "assert 'pocketsynth.text_split' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
@@ -105,9 +106,23 @@ def test_project_metadata_has_only_supported_engine_dependencies() -> None:
     assert '"onnxvoice[gpu,pocket]>=0.2.4,<0.3"' in metadata
     onnxvoice_minimums = re.findall(r'"onnxvoice(?:\[[^]]+\])?>=([^,<"]+)', metadata)
     assert onnxvoice_minimums
+    assert '"voicefolio>=0.1.1,<0.2"' in metadata
+    assert '"voicefolio[playback]' not in metadata
     assert set(onnxvoice_minimums) == {"0.2.4"}
     adapter = (PACKAGE / "_onnxvoice.py").read_text(encoding="utf-8")
     assert '_ONNXVOICE_MINIMUM_VERSION = "0.2.4"' in adapter
+
+
+def test_managed_prompt_adapter_is_separate_from_onnxvoice_prompt_operations() -> None:
+    onnxvoice_source = (PACKAGE / "_onnxvoice.py").read_text(encoding="utf-8")
+    voicefolio_source = (PACKAGE / "_voicefolio.py").read_text(encoding="utf-8")
+
+    assert "fetch_pocket_voice_prompt" not in onnxvoice_source
+    assert "list_pocket_voice_prompts" not in onnxvoice_source
+    assert "_voice_prompt_manager" not in onnxvoice_source
+    assert "OnnxVoice" not in voicefolio_source
+    assert "load_catalog" in voicefolio_source
+    assert "voicefolio.cache" in voicefolio_source
 
 
 def test_onnxvoice_compatibility_workflow_covers_supported_versions() -> None:

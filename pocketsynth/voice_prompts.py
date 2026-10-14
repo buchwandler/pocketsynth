@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._onnxvoice import inspect_voice_prompt_metadata, list_voice_prompt_metadata
+from ._voicefolio import inspect_voice_prompt_metadata, list_voice_prompt_metadata
 from .asset_progress import AssetProgressCallback
 from .errors import InvalidVoicePromptMetadataError
 
@@ -61,7 +61,7 @@ class VoicePromptInfo:
 def _from_catalog_record(record: Any) -> VoicePromptInfo:
     try:
         return VoicePromptInfo(
-            ref=record.ref,
+            ref=str(record.ref),
             source_repository=record.source_repository,
             source_revision=record.source_revision,
             source_path=record.source_path,
@@ -73,7 +73,7 @@ def _from_catalog_record(record: Any) -> VoicePromptInfo:
         )
     except AttributeError as exc:
         raise InvalidVoicePromptMetadataError(
-            "OnnxVoice returned incomplete voice prompt metadata"
+            "Managed voice catalog returned incomplete metadata"
         ) from exc
 
 

@@ -5,13 +5,13 @@
 
 # PocketSynth
 
-PocketSynth is a Python synthesis engine for Pocket TTS ONNX bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, voice-prompt preparation, and Pocket generation controls while delegating bundle assets and ONNX execution to OnnxVoice.
+PocketSynth is a Python synthesis engine for Pocket TTS ONNX bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, voice-prompt preparation, and Pocket generation controls while delegating managed reference-voice catalog/fetch/cache/provenance to Voicefolio and Pocket model bundle assets/runtime execution to OnnxVoice.
 
 Document parsing, SSMD, written-to-spoken semantic preparation, logical voice binding, semantic pauses, markers, timeline composition, and final mastering are intentionally outside PocketSynth.
 
 ## Install
 
-Install PocketSynth with the OnnxVoice CPU runtime:
+Install PocketSynth with the OnnxVoice CPU runtime; Voicefolio core is included for managed reference voices:
 
 ```bash
 python -m pip install 'pocketsynth[cpu]'
@@ -19,7 +19,7 @@ python -m pip install 'pocketsynth[cpu]'
 
 The `gpu` extra selects OnnxVoice's GPU runtime. `playback` adds `sounddevice` for `RenderedSegment.play()`.
 
-Managed Kyutai prompt support uses the OnnxVoice prompt catalog and cache API. The supported dependency range remains `onnxvoice>=0.2.4,<0.3`; installation extras select the desired runtime backend.
+Voicefolio owns the managed reference-voice catalog snapshot, WAV fetching, cache integrity, offline behavior, and prompt provenance; PocketSynth converts verified WAVs into Pocket conditioning. OnnxVoice remains responsible for Pocket model bundles and runtime execution. The supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.4,<0.3`; the `gpu` extra selects OnnxVoice's GPU runtime and `playback` adds `sounddevice` only for `RenderedSegment.play()`.
 
 ## Direct engine use
 
@@ -94,7 +94,7 @@ Pocket bundles and voice conditioning are separate. `prepare_voice()` accepts bu
 
 `PreparedVoice` can be reused for many requests on a compatible runtime. For a local reference, `fingerprint` identifies normalized audio and sample rate. For a managed prompt, `voice_prompt` carries typed catalog provenance, while `bundle_revision` identifies the model bundle. A managed identity keeps the catalog asset SHA-256 (`source_sha256`) separate from the normalized prepared-audio fingerprint (`prepared_sha256`).
 
-OnnxVoice owns prompt catalogs, prompt WAV fetching, cache integrity, and offline behavior. PocketSynth delegates managed audio fetching to OnnxVoice during `prepare_voice()`; metadata discovery does not fetch audio or open a model. Predefined voice states are separate assets and may require accepting upstream access terms and authenticating with Hugging Face.
+Voicefolio owns the managed reference catalog and WAV fetching, cache integrity, offline behavior, and provenance. PocketSynth resolves managed WAVs through Voicefolio during `prepare_voice()`; metadata discovery does not fetch audio or open a model. Predefined voice states are separate assets and may require accepting upstream access terms and authenticating with Hugging Face.
 
 The simple managed workflow uses the current catalog identity for a reference:
 
@@ -107,7 +107,7 @@ with PocketRuntime.from_pretrained("english_2026-04") as runtime:
     result.save_wav("example-artifacts/kyutai-casual.wav")
 ```
 
-For reproducible orchestration, inspect and retain a `VoicePromptInfo` before opening the runtime. Inspection is metadata-only. Passing that record to `prepare_voice()` checks its prompt reference, catalog SHA-256, and source revision against the current catalog before fetching audio; a changed identity raises `VoicePromptChangedError`.
+For reproducible orchestration, inspect and retain a `VoicePromptInfo` before opening the runtime. Inspection is metadata-only. Passing that record to `prepare_voice()` checks its prompt reference, catalog SHA-256, and source revision against the current catalog before Voicefolio fetches audio; a changed identity raises `VoicePromptChangedError`.
 
 ```python
 from pocketsynth import PocketRuntime, inspect_voice_prompt
@@ -123,7 +123,7 @@ with PocketRuntime.from_pretrained("english_2026-04") as runtime:
     # identity['prepared_sha256'] is the normalized audio fingerprint.
 ```
 
-`list_voice_prompts()` and `inspect_voice_prompt()` return typed prompt metadata without requiring a runtime, installing a bundle, or fetching WAVs. `discover_bundles()` similarly returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle; the DTOs validate catalog fields, and `DiscoveredBundle.metadata` is a copied read-only mapping. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model; OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`. The discovery APIs accept explicit `offline` and `refresh` options; `runtime_identity()` only reads installed package metadata. The runtime list/inspect wrappers remain available, but standalone functions are the metadata-discovery entry points.
+`list_voice_prompts()` and `inspect_voice_prompt()` return typed prompt metadata without requiring a runtime, installing a bundle, or fetching WAVs. They load Voicefolio's packaged catalog snapshot and optional custom catalogs; `catalog_path` expects `kind="voicefolio-catalog"`, and legacy Pocket prompt catalogs can be converted with `voicefolio migrate-pocket OLD.json --output NEW.json`. The voice-catalog `refresh` parameter remains source-compatible but is a no-op; catalog updates arrive with Voicefolio package releases. `discover_bundles()` similarly returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle; the DTOs validate catalog fields, and `DiscoveredBundle.metadata` is a copied read-only mapping. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model; OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`. Bundle discovery accepts explicit `offline` and `refresh` options; `runtime_identity()` only reads installed package metadata. The runtime list/inspect wrappers remain available, but standalone functions are the metadata-discovery entry points.
 
 The CLI supports metadata-only prompt listing and direct prompt inspection. Filters include `--dataset`, `--variant`, `--license`, and `--offline`:
 
@@ -131,6 +131,8 @@ The CLI supports metadata-only prompt listing and direct prompt inspection. Filt
 pocketsynth voices list --dataset alba-mackenna
 pocketsynth check --offline --voice kyutai-tts-voices:alba-mackenna/casual
 ```
+
+Managed reference catalog and WAV cache are provided by Voicefolio; Pocket model bundles/runtime remain with OnnxVoice. The synthesize `--refresh-catalog` option applies to the Pocket model bundle catalog only.
 
 To inspect dependencies, providers, bundle metadata, and voice format:
 

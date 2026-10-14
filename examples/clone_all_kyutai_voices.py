@@ -1,4 +1,4 @@
-"""Synthesize one sample for every cataloged Kyutai WAV prompt."""
+"""Synthesize one sample for every Voicefolio-cataloged Kyutai WAV prompt."""
 
 from __future__ import annotations
 

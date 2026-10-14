@@ -20,8 +20,6 @@ from .errors import (
     RuntimeCapabilityError,
     SessionCreationError,
     UnsupportedBundleError,
-    VoicePromptChangedError,
-    VoicePromptError,
 )
 
 _ONNXVOICE_MINIMUM_VERSION = "0.2.4"
@@ -38,20 +36,6 @@ class ResolvedPocketBundle:
     source_revision: str | None
     metadata: Mapping[str, Any]
     installation: Any | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedVoicePrompt:
-    ref: str
-    path: Path
-    source_repository: str
-    source_revision: str
-    source_path: str
-    size: int
-    sha256: str
-    license: str
-    dataset: str
-    variant: str
 
 
 def _onnxvoice() -> Any:
@@ -109,23 +93,6 @@ def normalize_provider_request(
 def _map_error(exc: Exception, *, operation: str) -> Exception:
     name = type(exc).__name__
     message = str(exc) or name
-    if name in {"VoicePromptAccessError"}:
-        return AssetAccessError(message)
-    if name == "VoicePromptOfflineError":
-        return OfflineAssetError(message)
-    if name == "VoicePromptIntegrityError":
-        return AssetCacheError(message)
-    if name == "VoicePromptCatalogError":
-        return CatalogUnavailableError(message)
-    if name in {
-        "VoicePromptError",
-        "InvalidVoicePromptRefError",
-        "UnknownVoicePromptError",
-        "VoicePromptFormatError",
-    }:
-        return VoicePromptError(message)
-    if name in {"VoicePromptDownloadError", "VoicePromptNotFoundError"}:
-        return AssetDownloadError(message)
     if name in {
         "PredefinedVoiceAccessError",
         "AssetAccessError",
@@ -280,165 +247,6 @@ def list_pocket_bundles(
                 progress=adapt_asset_progress(progress),
             ),
         )
-    )
-
-
-def _voice_prompt_manager(
-    *,
-    cache_dir: str | Path | None,
-    catalog_path: str | Path | None,
-    offline: bool,
-) -> Any:
-    module = _onnxvoice()
-    kwargs: dict[str, Any] = {"cache_dir": cache_dir, "offline": offline}
-    if catalog_path is not None:
-        kwargs["catalog_sources"] = {"pocket_voice_prompts": str(catalog_path)}
-    return module.OnnxVoice(**kwargs)
-
-
-def inspect_voice_prompt_metadata(
-    ref: str,
-    *,
-    cache_dir: str | Path | None = None,
-    catalog_path: str | Path | None = None,
-    offline: bool = False,
-    refresh: bool = False,
-) -> Any:
-    """Resolve prompt catalog metadata without fetching its WAV payload."""
-    manager = _voice_prompt_manager(
-        cache_dir=cache_dir,
-        catalog_path=catalog_path,
-        offline=offline,
-    )
-    return _call(
-        "voice_prompt_inspect",
-        lambda: manager.resolve_pocket_voice_prompt(ref, refresh=refresh),
-    )
-
-
-def list_voice_prompt_metadata(
-    *,
-    cache_dir: str | Path | None = None,
-    catalog_path: str | Path | None = None,
-    offline: bool = False,
-    refresh: bool = False,
-    dataset: str | None = None,
-    variant: str | None = None,
-    license: str | None = None,
-    progress: AssetProgressCallback | None = None,
-) -> tuple[Any, ...]:
-    """List prompt catalog metadata without fetching WAV payloads."""
-    manager = _voice_prompt_manager(
-        cache_dir=cache_dir,
-        catalog_path=catalog_path,
-        offline=offline,
-    )
-    return _call(
-        "voice_prompt_list",
-        lambda: manager.list_pocket_voice_prompts(
-            dataset=dataset,
-            variant=variant,
-            license=license,
-            refresh=refresh,
-            progress=adapt_asset_progress(progress),
-        ),
-    )
-
-
-def fetch_voice_prompt(
-    source: Any,
-    *,
-    cache_dir: str | Path | None = None,
-    catalog_path: str | Path | None = None,
-    offline: bool = False,
-    refresh: bool = False,
-    progress: AssetProgressCallback | None = None,
-) -> ResolvedVoicePrompt:
-    """Resolve, verify, and fetch a managed prompt for runtime preparation."""
-    from .voice_prompts import VoicePromptInfo, _from_catalog_record
-
-    if isinstance(source, VoicePromptInfo):
-        expected = source
-        ref = source.ref
-    elif isinstance(source, str):
-        expected = None
-        ref = source
-    else:
-        raise TypeError("source must be a prompt reference or VoicePromptInfo")
-
-    manager = _voice_prompt_manager(
-        cache_dir=cache_dir,
-        catalog_path=catalog_path,
-        offline=offline,
-    )
-    record = _call(
-        "voice_prompt_inspect",
-        lambda: manager.resolve_pocket_voice_prompt(ref, refresh=refresh),
-    )
-    info = _from_catalog_record(record)
-    if expected is not None and info != expected:
-        raise VoicePromptChangedError(
-            ref=ref,
-            expected_sha256=expected.sha256,
-            actual_sha256=info.sha256,
-            expected_revision=expected.source_revision,
-            actual_revision=info.source_revision,
-        )
-
-    fetch_kwargs: dict[str, Any] = {"progress": adapt_asset_progress(progress)}
-    path = _call(
-        "voice_prompt_fetch",
-        lambda: manager.fetch_pocket_voice_prompt(ref, **fetch_kwargs),
-    )
-    return ResolvedVoicePrompt(
-        ref=info.ref,
-        path=Path(path),
-        source_repository=info.source_repository,
-        source_revision=info.source_revision,
-        source_path=info.source_path,
-        size=info.size,
-        sha256=info.sha256,
-        license=info.license,
-        dataset=info.dataset,
-        variant=info.variant,
-    )
-
-
-def resolve_voice_prompt(
-    ref: str,
-    *,
-    cache_dir: str | Path | None = None,
-    offline: bool = False,
-    progress: AssetProgressCallback | None = None,
-) -> ResolvedVoicePrompt:
-    """Compatibility wrapper for current-identity managed prompt fetching."""
-    return fetch_voice_prompt(
-        ref,
-        cache_dir=cache_dir,
-        offline=offline,
-        progress=progress,
-    )
-
-
-def list_voice_prompts(
-    *,
-    cache_dir: str | Path | None = None,
-    offline: bool = False,
-    dataset: str | None = None,
-    variant: str | None = None,
-    license: str | None = None,
-    progress: AssetProgressCallback | None = None,
-) -> tuple[Any, ...]:
-    module = _onnxvoice()
-    manager = module.OnnxVoice(cache_dir=cache_dir, offline=offline)
-    return _call(
-        "voice_prompt",
-        lambda: manager.list_pocket_voice_prompts(
-            dataset=dataset,
-            variant=variant,
-            license=license,
-            progress=adapt_asset_progress(progress),
-        ),
     )
 
 

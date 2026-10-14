@@ -1,6 +1,6 @@
-# PocketSynth and OnnxVoice contract
+# PocketSynth, OnnxVoice, and Voicefolio contract
 
-This document describes the current integration boundary. PocketSynth owns a small synthesis engine API for already-prepared speakable text. OnnxVoice owns Pocket model and voice-state assets and ONNX execution. Applications own document semantics and final audio composition.
+This document describes the current integration boundary. PocketSynth owns a small synthesis engine API for already-prepared speakable text and Pocket-specific voice preparation. Voicefolio owns managed reference-voice catalog and WAV operations; OnnxVoice owns Pocket model bundles and ONNX execution. Applications own document semantics and final audio composition.
 
 ```text
 source document / SSMD
@@ -26,22 +26,29 @@ PocketSynth owns:
 
 OnnxVoice owns:
 
-- the Pocket bundle catalog, aliases, installation, cache, and integrity checks;
+- the Pocket bundle catalog, aliases, installation, bundle cache, and integrity checks;
 - providers, ONNX sessions, graph contracts, and inference;
-- predefined voice-state lookup, downloads, credentials, and cache integrity;
-- reference-voice encoding, Pocket decoding, and native sample rates.
+- predefined voice-state lookup, downloads, credentials, and state-asset cache integrity;
+- Pocket voice conditioning, decoding, and native sample rates.
+
+Voicefolio owns:
+
+- the package-versioned managed reference-voice catalog and metadata;
+- reference WAV fetching, cache verification, offline behavior, and source provenance.
 
 The application owns document parsing, SSMD handling, written-to-spoken preparation, logical voice roles, semantic pauses, markers, timelines, external audio, and final mastering. PocketSynth does not depend on UtterPlan, AudioCompose, or SSMD.
 
 ## Compatible OnnxVoice version
 
-PocketSynth requires `onnxvoice>=0.1.12,<0.3`. The CPU and GPU extras use the same supported version range and request OnnxVoice's `pocket` support. OnnxVoice 0.1.12 provides the minimum Pocket runtime and local bundle support required here; the integration is also compatible with OnnxVoice 0.2.x.
+PocketSynth requires `onnxvoice>=0.2.4,<0.3` for Pocket bundle/runtime support. The CPU and GPU extras use the same supported version range and request OnnxVoice's `pocket` support.
+
+PocketSynth uses the non-playback Voicefolio core; playback extras such as PortAudio are not required to fetch or synthesize from cached reference WAVs. The supported dependency ranges are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.4,<0.3`.
 
 ## Runtime lifecycle and voices
 
 `PocketRuntime.load(directory)` opens a concrete local bundle without catalog access or network activity. `PocketRuntime.from_pretrained(bundle)` resolves and opens a managed bundle through OnnxVoice.
 
-`runtime.prepare_voice(source)` returns a reusable `PreparedVoice`. Sources include a bundle-declared predefined voice name, a mono PCM16 reference WAV, in-memory audio with a sample rate, or a compatible prepared voice. PocketSynth validates and prepares reference audio; OnnxVoice encodes and resolves voice state. A declared predefined voice is not a promise that its separate asset is public or already cached. Some assets require accepted upstream terms and authenticated Hugging Face access.
+`runtime.prepare_voice(source)` returns a reusable `PreparedVoice`. Sources include a bundle-declared predefined voice name, a mono PCM16 reference WAV, in-memory audio with a sample rate, or a compatible prepared voice. Voicefolio resolves and verifies managed reference WAVs. PocketSynth validates, downmixes, and resamples reference audio; OnnxVoice prepares Pocket conditioning and resolves predefined voice state. A declared predefined voice is not a promise that its separate asset is public or already cached. Some assets require accepted upstream terms and authenticated Hugging Face access.
 
 ```python
 from pocketsynth import PocketRuntime, SynthesisRequest

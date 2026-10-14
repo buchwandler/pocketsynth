@@ -11,14 +11,13 @@ import numpy as np
 
 from ._onnxvoice import (
     ResolvedPocketBundle,
-    ResolvedVoicePrompt,
     _call,
-    fetch_voice_prompt,
     install_pretrained_bundle,
     open_installed_bundle,
     open_local_bundle,
     runtime_diagnostics,
 )
+from ._voicefolio import ResolvedVoicePrompt, fetch_voice_prompt
 from .asset_progress import AssetProgressCallback
 from .bundle import (
     BundleMetadata,
