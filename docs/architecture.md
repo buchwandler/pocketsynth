@@ -63,6 +63,8 @@ pocketsynth.convenience.synthesize_with_runtime(...)
 
 `PocketRuntime.iter_chunks()` is an explicit chunked-rendering operation. It divides only at Pocket model limits and does not perform sentence segmentation. The convenience module owns calls to `split_text_for_synthesis`; strict runtime modules do not import it. Convenience functions return `RenderedSegment` and must not be mistaken for atomic synthesis.
 
+Each private chunk plan carries raw chunk text, prepared model text, and the accepted SentencePiece IDs. `RenderedChunk.text` remains the raw chunk content, `RenderedChunk.model_text` exposes the prompt after model-facing preparation, and the same accepted IDs are passed to inference without a second tokenization. Strict `SynthesisResult.text` remains the original request text.
+
 ## Request measurement and public API contract
 
 `PocketRuntime.measure_request(request)` accepts the same caller-shaped `SynthesisRequest` as strict synthesis, applies the same request/text/language/unsupported-feature validation, and encodes the complete text once. It returns `RequestMeasure(amount, maximum, unit="tokens", fits=...)`; an oversized request has `fits=False` without raising a capacity exception. Synthesis consumes the same private encoded-request helper and raises `SynthesisInputTooLongError` before inference when that measurement does not fit. Measurement does not prepare voices, download assets, perform inference, or call either model or sentence splitters.
@@ -78,6 +80,7 @@ An explicit request language is a compatibility assertion against the active bun
 ## Voice conditioning
 
 `PreparedVoice` is reusable conditioning state for a compatible bundle and source revision. Reference WAV data is validated as uncompressed PCM, downmixed to mono when multichannel, resampled to the bundle rate, and passed to OnnxVoice for Pocket conditioning; managed reference WAVs are resolved and verified by Voicefolio. Its stable identity is based on normalized accepted audio and sample rate. A predefined voice identity includes bundle ID, voice name, and source revision when available.
+Voice-state isolation belongs to the backend boundary. OnnxVoice initializes fresh Mimi decoder state for each inference, initializes fresh Flow-LM state for embedding voices, and copies Flow-LM state arrays for reusable recurrent voice states. PocketSynth does not assume that `PreparedVoice.state` is copied; a boundary regression exercises `PocketAdapter.infer` with mocked graph sessions and checks that repeated or cross-voice calls do not mutate the source states.
 
 ### Metadata-only discovery and pinned managed voices
 

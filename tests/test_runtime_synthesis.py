@@ -21,6 +21,12 @@ class FakeFrontend:
     def split_for_model(self, text: str) -> tuple[str, ...]:
         return tuple(part.strip() for part in text.split("|") if part.strip())
 
+    def _plan_chunks(self, text: str) -> tuple[SimpleNamespace, ...]:
+        return tuple(
+            SimpleNamespace(raw_text=part, model_text=part, token_ids=self.encode_prepared(part))
+            for part in self.split_for_model(text)
+        )
+
     def prepare_and_encode(self, text: str) -> tuple[str, tuple[int, ...]]:
         model_text = " ".join(text.strip().split())
         return model_text, self.encode_prepared(model_text)

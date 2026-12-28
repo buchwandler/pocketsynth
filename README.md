@@ -69,7 +69,15 @@ synthesize_to_wav(
 
 Input text must already be speakable. PocketSynth does not parse documents, expand numbers or dates, or apply pronunciation directives. Strict synthesis neither segments sentences nor subdivides at the model token limit. Oversized requests fail with `SynthesisInputTooLongError`.
 
+Model-facing prompt settings are separate from application semantic text preparation. Bundle metadata may explicitly provide `append_terminal_punctuation`, `capitalize_first_letter`, and `replace_characters`, alongside `remove_semicolons` and `pad_with_spaces_for_short_inputs`. For legacy bundles that omit a setting, metadata preserves the omission (`None`) and PocketSynth retains its pre-parity behavior for that setting. Explicit `false` is distinct from omission. Replacement maps are validated and exposed as immutable mappings; an empty map is distinct from an omitted map.
+
+At Pocket TTS revision `796abfa0037a4172e9334566b3cfbf6df8eec240`, the model constructor defaults terminal punctuation and first-letter capitalization to enabled. Per-model configs provide distinct replacement mappings, for example English `english_2026-04.yaml` replaces curly apostrophes, while French `french_24l.yaml` also removes quotes and brackets, replaces selected punctuation, and removes semicolons. PocketSynth does not infer these per-model values for legacy bundles. Exporters should write the intended settings explicitly. The current OnnxVoice catalog metadata path propagates the semicolon and short-padding flags but not the newer prompt settings, so catalog-driven propagation requires a coordinated OnnxVoice exporter/catalog release. Local bundle metadata can carry the settings without a bundle schema-version bump.
+
+For migrations, carry only verified model settings into re-exported local metadata; do not blanket-backfill defaults across legacy bundles. These optional metadata additions do not need a schema-version bump.
+
 The explicit convenience layer can split text to fit model limits. Its optional Phrasplit mode segments sentences first, then Pocket model-limit chunks are rendered and joined in order. `PocketRuntime.iter_chunks()` exposes model-limit chunks for applications that explicitly want chunked rendering; it does not perform sentence segmentation.
+
+`RenderedChunk.text` preserves the raw chunk text, while `model_text` is the exact prepared prompt, including configured replacements, punctuation/capitalization, and short-input padding. `token_ids` is the accepted sequence sent directly to inference. Strict `SynthesisResult.text` remains the caller's text.
 
 ```python
 from pocketsynth.convenience import synthesize_with_runtime

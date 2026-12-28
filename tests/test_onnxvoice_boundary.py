@@ -1,8 +1,11 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
+from onnxvoice.systems.pocket import PocketAdapter, PocketVoiceState
 
 from pocketsynth._onnxvoice import (
     ResolvedPocketBundle,
@@ -11,6 +14,7 @@ from pocketsynth._onnxvoice import (
     normalize_provider_request,
     open_installed_bundle,
 )
+from pocketsynth.config import GenerationConfig
 from pocketsynth.errors import (
     AssetAccessError,
     AssetCacheError,
@@ -22,6 +26,8 @@ from pocketsynth.errors import (
     UnsupportedBundleError,
 )
 from pocketsynth.runtime import PocketRuntime
+from pocketsynth.voice import PreparedVoice
+from tests.fakes import FakeBundleMetadata
 
 
 def test_normalize_pocket_ref():
@@ -58,6 +64,76 @@ def test_open_installed_bundle_passes_cache_and_offline_to_onnxvoice(tmp_path: P
         provider_options=None,
         session_options=None,
     )
+
+
+def test_flow_voice_state_is_isolated_across_backend_inference_calls() -> None:
+
+    adapter = PocketAdapter.__new__(PocketAdapter)
+    adapter._bundle_metadata = {
+        "sample_rate": 24_000,
+        "latent_dim": 1,
+        "conditioning_dim": 1,
+        "max_frames": 2,
+    }
+    adapter._validated = True
+    adapter._flow_specs = ()
+    adapter._mimi_specs = ()
+
+    seen_states: list[dict[str, np.ndarray]] = []
+    starting_values: list[float] = []
+
+    def generate(_main, _flow, flow_state, **_kwargs):
+        seen_states.append(flow_state)
+        starting_values.append(float(flow_state["carry"][0]))
+        flow_state["carry"][0] += 100.0
+        return SimpleNamespace(
+            latents=np.zeros((1, 2, 1), dtype=np.float32),
+            eos_observed=False,
+            eos_step=None,
+            frames_generated=2,
+            frames_after_eos=None,
+            min_frames_before_eos=0,
+        )
+
+    state_a_array = np.array([1.0], dtype=np.float32)
+    state_b_array = np.array([8.0], dtype=np.float32)
+    state_a = PocketVoiceState(flow_state={"carry": state_a_array}, sample_rate=24_000)
+    state_b = PocketVoiceState(flow_state={"carry": state_b_array}, sample_rate=24_000)
+    voice_a = PreparedVoice(state=state_a, sample_rate=24_000, bundle_id="parity-test")
+    voice_b = PreparedVoice(state=state_b, sample_rate=24_000, bundle_id="parity-test")
+
+    with (
+        patch("pocketsynth.runtime.PocketFrontend"),
+        patch("onnxvoice.systems.pocket.initialize_state", return_value={}),
+        patch.object(adapter, "_get_session", return_value=object()),
+        patch.object(adapter, "_encode_text", return_value=np.zeros((1, 1, 1))),
+        patch.object(adapter, "_condition_embeddings"),
+        patch.object(adapter, "_generate_latents", side_effect=generate),
+        patch.object(
+            adapter,
+            "_decode_latents",
+            return_value=np.asarray([0.1, 0.2], dtype=np.float32),
+        ),
+    ):
+        runtime = PocketRuntime(
+            paths=None,
+            metadata=FakeBundleMetadata(bundle_name="parity-test"),
+            tokenizer_path=Path("unused"),
+            runtime=adapter,
+            bundle_id="parity-test",
+            precision="int8",
+        )
+        runtime.infer_tokens((1, 2), voice_a, GenerationConfig(max_frames=2))
+        runtime.infer_tokens((1, 2), voice_b, GenerationConfig(max_frames=2))
+        runtime.infer_tokens((1, 2), voice_a, GenerationConfig(max_frames=2))
+
+    assert starting_values == [1.0, 8.0, 1.0]
+    assert state_a_array.tolist() == [1.0]
+    assert state_b_array.tolist() == [8.0]
+    assert seen_states[0] is not seen_states[1]
+    assert seen_states[0] is not seen_states[2]
+    assert seen_states[0]["carry"] is not state_a_array
+    assert seen_states[1]["carry"] is not state_b_array
 
 
 def test_runtime_error_mapping_preserves_cause():

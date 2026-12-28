@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from numbers import Real
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from .errors import BundleNotFoundError, UnsupportedBundleError
@@ -27,6 +29,37 @@ def _validated_default_temperature(value: object, *, source: str) -> float | Non
     return float(value)
 
 
+def _validated_optional_bool(raw: Mapping[str, Any], key: str, *, source: str) -> bool | None:
+    if key not in raw:
+        return None
+    value = raw[key]
+    if not isinstance(value, bool):
+        raise UnsupportedBundleError(f"{source} {key} must be a boolean")
+    return value
+
+
+def _validated_replace_characters(value: object, *, source: str) -> Mapping[str, str] | None:
+    if value is None:
+        raise UnsupportedBundleError(f"{source} replace_characters must be an object")
+    if not isinstance(value, Mapping):
+        raise UnsupportedBundleError(f"{source} replace_characters must be an object")
+
+    replacements: dict[str, str] = {}
+    for key, replacement in value.items():
+        if not isinstance(key, str) or len(key) != 1 or 0xD800 <= ord(key) <= 0xDFFF:
+            raise UnsupportedBundleError(
+                f"{source} replace_characters keys must be single Unicode characters"
+            )
+        if not isinstance(replacement, str) or any(
+            0xD800 <= ord(character) <= 0xDFFF for character in replacement
+        ):
+            raise UnsupportedBundleError(
+                f"{source} replace_characters values must be valid Unicode strings"
+            )
+        replacements[key] = replacement
+    return MappingProxyType(replacements)
+
+
 @dataclass(frozen=True, slots=True)
 class BundleMetadata:
     path: Path
@@ -38,8 +71,11 @@ class BundleMetadata:
     max_token_per_chunk: int
     tokenizer_file: str
     bos_before_voice_file: str
-    remove_semicolons: bool = False
-    pad_with_spaces_for_short_inputs: bool = False
+    remove_semicolons: bool | None = None
+    pad_with_spaces_for_short_inputs: bool | None = None
+    append_terminal_punctuation: bool | None = None
+    capitalize_first_letter: bool | None = None
+    replace_characters: Mapping[str, str] | None = None
     model_recommended_frames_after_eos: int | None = None
     predefined_voices: tuple[str, ...] = ()
     raw: dict[str, Any] | None = None
@@ -77,10 +113,23 @@ class BundleMetadata:
             max_token_per_chunk=int(raw["max_token_per_chunk"]),
             tokenizer_file=str(raw["tokenizer_file"]),
             bos_before_voice_file=str(raw["bos_before_voice_file"]),
-            remove_semicolons=bool(raw.get("remove_semicolons", False)),
-            pad_with_spaces_for_short_inputs=bool(
-                raw.get("pad_with_spaces_for_short_inputs", False)
+            remove_semicolons=_validated_optional_bool(
+                raw, "remove_semicolons", source=str(source)
             ),
+            pad_with_spaces_for_short_inputs=_validated_optional_bool(
+                raw, "pad_with_spaces_for_short_inputs", source=str(source)
+            ),
+            append_terminal_punctuation=_validated_optional_bool(
+                raw, "append_terminal_punctuation", source=str(source)
+            ),
+            capitalize_first_letter=_validated_optional_bool(
+                raw, "capitalize_first_letter", source=str(source)
+            ),
+            replace_characters=_validated_replace_characters(
+                raw["replace_characters"], source=str(source)
+            )
+            if "replace_characters" in raw
+            else None,
             model_recommended_frames_after_eos=(
                 int(raw["model_recommended_frames_after_eos"])
                 if raw.get("model_recommended_frames_after_eos") is not None

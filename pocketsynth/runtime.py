@@ -494,22 +494,21 @@ class PocketRuntime:
         config = GenerationConfig() if generation is None else generation
         if not isinstance(config, GenerationConfig):
             raise InvalidGenerationConfigError("config must be a GenerationConfig")
-        model_texts = self.frontend.split_for_model(segment.text)
-        if not model_texts:
+        planned_chunks = self.frontend._plan_chunks(segment.text)
+        if not planned_chunks:
             raise EmptyTextError("segment text produced no Pocket model chunks")
-        for index, model_text in enumerate(model_texts):
-            token_ids = self.frontend.encode_prepared(model_text)
+        for index, chunk in enumerate(planned_chunks):
             inference = self._infer_tokens_detailed(
-                token_ids,
+                chunk.token_ids,
                 voice,
                 config,
-                model_text=model_text,
+                model_text=chunk.model_text,
             )
             yield RenderedChunk(
                 index=index,
-                text=model_text,
-                model_text=model_text,
-                token_ids=token_ids,
+                text=chunk.raw_text,
+                model_text=chunk.model_text,
+                token_ids=chunk.token_ids,
                 audio=inference.audio,
                 sample_rate=self.sample_rate,
                 metadata={
