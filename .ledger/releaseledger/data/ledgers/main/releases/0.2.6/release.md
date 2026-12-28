@@ -3,12 +3,12 @@ schema_version: 2
 object_type: release
 versioning:
   schema_version: 1
-  revision: 3
+  revision: 5
 version: 0.2.6
-status: planned
+status: released
 history_state: curated
 title: PocketSynth 0.2.6
-released_at: null
+released_at: "2026-10-14"
 previous_version: v0.2.5
 cancel_reason: null
 superseded_by: null
@@ -16,7 +16,7 @@ changelog_file: docs/changelog.md
 boundary_ref: null
 source_refs: []
 source_count: null
-entry_count: 2
+entry_count: 1
 artifact_count: 0
 git_base_ref: null
 git_base_sha: null

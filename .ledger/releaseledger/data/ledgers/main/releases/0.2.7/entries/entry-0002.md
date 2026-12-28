@@ -5,7 +5,7 @@ versioning:
   schema_version: 1
   revision: 1
 entry_id: entry-0002
-release_version: 0.2.6
+release_version: 0.2.7
 kind: changed
 summary:
   Aligned Pocket model prompts with explicit bundle metadata and reused accepted
@@ -29,7 +29,7 @@ sources: []
 contributors: []
 breaking: false
 internal: false
-order: 2
+order: 1
 ---
 
 Optional prompt settings preserve legacy behavior when absent. Explicit chunk rendering passes the validated accepted token sequence directly to inference; strict synthesis remains atomic.
