@@ -23,6 +23,7 @@ from .bundle import (
     BundleMetadata,
     BundlePaths,
     Precision,
+    _validate_precision,
     _validated_default_temperature,
 )
 from .config import DEFAULT_TEMPERATURE, GenerationConfig
@@ -34,6 +35,7 @@ from .errors import (
     InvalidRequestError,
     InvalidVoiceError,
     ModelInferenceError,
+    RuntimeCapabilityError,
     RuntimeClosedError,
     SynthesisInputTooLongError,
     UnsupportedBundleError,
@@ -50,7 +52,7 @@ from .types import (
     SynthesisResult,
     SynthesisSegment,
 )
-from .voice import PreparedVoice, prepare_voice
+from .voice import PreparedVoice, _looks_like_path_string, prepare_voice
 from .voice_level import VoiceLevelConfig, apply_voice_level_calibration
 from .voice_prompts import VoicePromptInfo
 from .voice_prompts import inspect_voice_prompt as query_inspect_voice_prompt
@@ -143,6 +145,7 @@ class PocketRuntime:
         session_options: Any | None = None,
         progress: AssetProgressCallback | None = None,
     ) -> PocketRuntime:
+        precision = _validate_precision(precision)
         resolved = install_pretrained_bundle(
             bundle,
             precision=precision,
@@ -175,6 +178,13 @@ class PocketRuntime:
         progress: AssetProgressCallback | None = None,
     ) -> PocketRuntime:  # noqa: UP037
         metadata = BundleMetadata.load(resolved.metadata_path)
+        precision = _validate_precision(resolved.precision)
+        if metadata.schema_version != 2:
+            raise UnsupportedBundleError(
+                f"Pocket ONNX v2 requires bundle schema_version 2; found {metadata.schema_version}"
+            )
+        if metadata.raw and metadata.raw.get("supports_voice_cloning") is True:
+            raise UnsupportedBundleError("Pocket ONNX v2 cannot load a reference-cloning bundle")
         raw_voice_names = resolved.metadata.get("predefined_voice_names")
         if raw_voice_names is not None:
             if not isinstance(raw_voice_names, Sequence) or isinstance(
@@ -223,7 +233,7 @@ class PocketRuntime:
             tokenizer_path=resolved.tokenizer_path,
             runtime=runtime,
             bundle_id=resolved.bundle_id,
-            precision=resolved.precision,
+            precision=precision,
             source_revision=resolved.source_revision,
             cache_dir=cache_dir,
             offline=offline,
@@ -277,6 +287,13 @@ class PocketRuntime:
             )
         return bundle_language
 
+    @staticmethod
+    def _is_v2_predefined_voice_state(voice: PreparedVoice) -> bool:
+        return (
+            voice.metadata.get("kind") == "predefined"
+            and voice.metadata.get("bundle_schema_version") == 2
+        )
+
     @property
     def sample_rate(self) -> int:
         return self.metadata.sample_rate
@@ -291,6 +308,19 @@ class PocketRuntime:
 
     def prepare_voice(self, source: Any) -> PreparedVoice:
         self._ensure_open()
+        if isinstance(source, PreparedVoice) and not self._is_v2_predefined_voice_state(source):
+            raise RuntimeCapabilityError(
+                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "and reference-audio voice states are unsupported."
+            )
+        if isinstance(source, (Path, tuple, VoicePromptInfo)) or (
+            isinstance(source, str)
+            and (source.startswith("kyutai-tts-voices:") or _looks_like_path_string(source))
+        ):
+            raise RuntimeCapabilityError(
+                "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported. "
+                "Use a bundle-declared predefined native voice state."
+            )
 
         def load_voice() -> PreparedVoice:
             return prepare_voice(
@@ -307,6 +337,11 @@ class PocketRuntime:
             voice = _call("prepare_voice", load_voice)
         else:
             voice = load_voice()
+        if not self._is_v2_predefined_voice_state(voice):
+            raise RuntimeCapabilityError(
+                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "and reference-audio voice states are unsupported."
+            )
         voice.validate_compatible(
             bundle_id=self.bundle_id,
             sample_rate=self.sample_rate,
@@ -337,6 +372,11 @@ class PocketRuntime:
         self._ensure_open()
         if not isinstance(voice, PreparedVoice):
             raise InvalidVoiceError("voice must be a PreparedVoice")
+        if not self._is_v2_predefined_voice_state(voice):
+            raise InvalidVoiceError(
+                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "and reference-audio voice states are unsupported."
+            )
         try:
             voice.validate_compatible(
                 bundle_id=self.bundle_id,
@@ -483,6 +523,11 @@ class PocketRuntime:
         self._validate_language(segment.language)
         if not isinstance(voice, PreparedVoice):
             raise InvalidVoiceError("voice must be a PreparedVoice")
+        if not self._is_v2_predefined_voice_state(voice):
+            raise InvalidVoiceError(
+                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "and reference-audio voice states are unsupported."
+            )
         try:
             voice.validate_compatible(
                 bundle_id=self.bundle_id,
@@ -567,6 +612,11 @@ class PocketRuntime:
             raise InvalidGenerationConfigError("voice_level must be a VoiceLevelConfig")
         if not isinstance(voice, PreparedVoice):
             raise InvalidVoiceError("voice must be a PreparedVoice")
+        if not self._is_v2_predefined_voice_state(voice):
+            raise InvalidVoiceError(
+                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "and reference-audio voice states are unsupported."
+            )
         try:
             voice.validate_compatible(
                 bundle_id=self.bundle_id,

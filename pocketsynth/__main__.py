@@ -10,14 +10,13 @@ from . import (
     PocketRuntime,
     __version__,
     discover_bundles,
-    inspect_voice_prompt,
     list_voice_prompts,
 )
 from .bundle import BundlePaths
 from .config import GenerationConfig
 from .convenience import synthesize_with_runtime
 from .errors import PocketSynthError
-from .voice import _looks_like_path_string, _read_pcm_wav
+from .voice import _looks_like_path_string
 
 
 def _providers(values: list[str] | None) -> str | list[str] | None:
@@ -27,7 +26,7 @@ def _providers(values: list[str] | None) -> str | list[str] | None:
 
 
 def _add_runtime_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
+    parser.add_argument("--precision", choices=("int8",), default="int8")
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--lsd-steps", type=int, default=1)
     parser.add_argument("--max-frames", type=int)
@@ -104,20 +103,21 @@ def _voices_list(args: argparse.Namespace) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     failures = 0
-    print("Managed reference voice catalog and WAV cache: Voicefolio")
+    print("Pocket ONNX v2: reference-audio voice cloning is unsupported")
+    print("Voice prompt metadata catalog: Voicefolio")
     print("Pocket model bundle/runtime: OnnxVoice")
     try:
         voicefolio = import_module("voicefolio")
         print(f"Voicefolio: {voicefolio.__version__}")
     except Exception as exc:
-        print(f"FAIL Voicefolio import: {exc}")
+        print(f"Voicefolio: unavailable ({exc})")
         failures += 1
     onnxvoice: Any = None
     try:
         onnxvoice = import_module("onnxvoice")
         print(f"OnnxVoice: {onnxvoice.__version__}")
     except Exception as exc:
-        print(f"FAIL OnnxVoice import: {exc}")
+        print(f"OnnxVoice: unavailable ({exc})")
         failures += 1
 
     available: tuple[str, ...] = ()
@@ -126,7 +126,7 @@ def _check(args: argparse.Namespace) -> int:
             available = tuple(onnxvoice.available_providers())
             print(f"ORT providers: {', '.join(available)}")
         except Exception as exc:
-            print(f"FAIL ORT provider discovery: {exc}")
+            print(f"ORT providers: unavailable ({exc})")
             failures += 1
 
     providers = _providers(args.providers)
@@ -167,24 +167,11 @@ def _check(args: argparse.Namespace) -> int:
         print("Bundle: not checked (pass --bundle or --bundle-dir)")
 
     if args.voice:
-        if args.voice.startswith("kyutai-tts-voices:"):
-            try:
-                prompt = inspect_voice_prompt(
-                    args.voice, cache_dir=args.cache_dir, offline=args.offline
-                )
-                print(f"Managed voice prompt: OK ({prompt.ref})")
-            except Exception as exc:
-                print(f"FAIL managed voice prompt {args.voice!r}: {exc}")
-                failures += 1
+        if args.voice.startswith("kyutai-tts-voices:") or _looks_like_path_string(args.voice):
+            print("FAIL reference-audio voice cloning is unsupported by Pocket ONNX v2")
+            failures += 1
         elif available_voices is not None and args.voice in available_voices:
             print(f"Predefined voice: OK ({args.voice})")
-        elif _looks_like_path_string(args.voice):
-            try:
-                _, sample_rate = _read_pcm_wav(args.voice)
-                print(f"Voice WAV: OK (sample rate {sample_rate} Hz)")
-            except Exception as exc:
-                print(f"FAIL voice WAV: {exc}")
-                failures += 1
         elif available_voices is not None:
             names = ", ".join(available_voices) or "none"
             print(
@@ -192,8 +179,6 @@ def _check(args: argparse.Namespace) -> int:
                 f"available voices: {names}"
             )
             failures += 1
-        elif args.bundle or args.bundle_dir:
-            print("Voice: not checked (bundle metadata unavailable)")
         else:
             print(
                 "Voice: not checked (pass --bundle or --bundle-dir to validate a predefined name)"
@@ -227,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     synth.add_argument(
         "--voice",
         required=True,
-        help="bundle-declared voice name, kyutai-tts-voices:<id>, or local WAV path",
+        help="bundle-declared native predefined voice name",
     )
     synth.add_argument("--output", type=Path, required=True)
     synth.add_argument("--cache-dir", type=Path)
@@ -244,8 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     check_source = check.add_mutually_exclusive_group()
     check_source.add_argument("--bundle")
     check_source.add_argument("--bundle-dir", type=Path)
-    check.add_argument("--voice", help="predefined name, kyutai-tts-voices:<id>, or local WAV path")
-    check.add_argument("--precision", choices=("int8", "fp32"), default="int8")
+    check.add_argument("--voice", help="bundle-declared native predefined voice name")
+    check.add_argument("--precision", choices=("int8",), default="int8")
     check.add_argument("--cache-dir", type=Path)
     check.add_argument("--offline", action="store_true")
     check.add_argument("--provider", action="append", dest="providers")

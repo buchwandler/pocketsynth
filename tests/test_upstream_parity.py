@@ -211,7 +211,12 @@ def test_chunk_inference_uses_padded_final_model_text_and_exact_limited_ids(
             precision="int8",
         )
 
-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
+    voice = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
     chunks = list(
         runtime.iter_chunks(
             SynthesisSegment(id="parity", text="one two three four five"),
@@ -255,7 +260,12 @@ def test_measure_strict_and_single_chunk_share_the_final_token_sequence(
     assert measure.amount == len("Hello.")
     assert backend.calls == []
 
-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
+    voice = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
     runtime.synthesize(request, voice=voice)
     chunks = list(runtime.iter_chunks(SynthesisSegment(id="same-text", text="hello"), voice=voice))
 
@@ -305,7 +315,12 @@ def test_chunk_boundaries_protect_titles_quotes_decimals_and_ellipses(
             precision="int8",
         )
 
-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
+    voice = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
     chunks = list(runtime.iter_chunks(SynthesisSegment(id="boundary", text=raw_text), voice=voice))
 
     assert [chunk.text for chunk in chunks] == expected_raw_chunks
@@ -376,7 +391,12 @@ def test_non_idempotent_replacement_is_applied_once_per_chunk_candidate(tmp_path
             precision="int8",
         )
 
-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
+    voice = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
     chunks = list(
         runtime.iter_chunks(SynthesisSegment(id="replacement", text="x x x x x"), voice=voice)
     )
@@ -405,7 +425,12 @@ def test_all_chunks_are_validated_before_the_first_inference(tmp_path: Path) -> 
             precision="int8",
         )
 
-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
+    voice = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
     with pytest.raises(ValueError, match="single Pocket tokenization unit"):
         list(
             runtime.iter_chunks(

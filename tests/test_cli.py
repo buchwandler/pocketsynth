@@ -6,7 +6,7 @@ import pytest
 
 from pocketsynth import DiscoveredBundle, VoicePromptInfo
 from pocketsynth.__main__ import main
-from pocketsynth.errors import VoicePromptError
+from pocketsynth.errors import RuntimeCapabilityError
 
 
 def voice_prompt(ref: str) -> VoicePromptInfo:
@@ -25,13 +25,13 @@ def voice_prompt(ref: str) -> VoicePromptInfo:
 
 def discovered_bundle() -> DiscoveredBundle:
     return DiscoveredBundle(
-        id="english_2026-04",
-        ref="pocket:english_2026-04",
+        id="english_2026-10",
+        ref="pocket:english_2026-10",
         display_name="English",
         aliases=(),
         language="en",
         sample_rate=24_000,
-        precisions=("int8", "fp32"),
+        precisions=("int8",),
         predefined_voices=("alba",),
         default_voice="alba",
         source_revision="bundle-revision",
@@ -39,7 +39,7 @@ def discovered_bundle() -> DiscoveredBundle:
     )
 
 
-@pytest.mark.parametrize("voice", ["alba", "voice.wav", "kyutai-tts-voices:alba-mackenna/casual"])
+@pytest.mark.parametrize("voice", ["alba"])
 @pytest.mark.parametrize(
     ("sentence_split_args", "expected_sentence_split"),
     [
@@ -69,7 +69,7 @@ def test_synthesize_cli_wires_generation_and_cache_options(
                 [
                     "synthesize",
                     "--bundle",
-                    "english_2026-04",
+                    "english_2026-10",
                     "--voice",
                     voice,
                     "--output",
@@ -95,7 +95,7 @@ def test_synthesize_cli_wires_generation_and_cache_options(
         )
 
     factory.assert_called_once_with(
-        "english_2026-04",
+        "english_2026-10",
         precision="int8",
         providers="CPUExecutionProvider",
         cache_dir=tmp_path / "cache",
@@ -131,7 +131,7 @@ def test_synthesize_cli_leaves_temperature_to_runtime_by_default(tmp_path) -> No
                 [
                     "synthesize",
                     "--bundle",
-                    "english_2026-04",
+                    "english_2026-10",
                     "--voice",
                     "alba",
                     "--output",
@@ -150,7 +150,7 @@ def test_check_reports_available_provider(capsys) -> None:
     output = capsys.readouterr().out
     assert "OnnxVoice:" in output
     assert "Voicefolio:" in output
-    assert "Managed reference voice catalog and WAV cache: Voicefolio" in output
+    assert "Voice prompt metadata catalog: Voicefolio" in output
     assert "ORT providers:" in output
 
 
@@ -169,15 +169,13 @@ def test_check_validates_predefined_names_from_catalog(
             "pocketsynth.__main__.discover_bundles", return_value=(discovered_bundle(),)
         ) as discover,
         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
     ):
-        status = main(["check", "--bundle", "english_2026-04", "--voice", voice])
+        status = main(["check", "--bundle", "english_2026-10", "--voice", voice])
 
     output = capsys.readouterr().out
     assert status == expected_status
     assert expected_text in output
     discover.assert_called_once_with(cache_dir=None, offline=False)
-    read_wav.assert_not_called()
 
 
 def test_check_validates_predefined_name_from_local_bundle(tmp_path, capsys) -> None:
@@ -188,29 +186,21 @@ def test_check_validates_predefined_name_from_local_bundle(tmp_path, capsys) -> 
     with (
         patch("pocketsynth.__main__.BundlePaths.from_directory", return_value=paths),
         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
     ):
         status = main(["check", "--bundle-dir", str(tmp_path), "--voice", "alba"])
 
     assert status == 0
     assert "Predefined voice: OK (alba)" in capsys.readouterr().out
-    read_wav.assert_not_called()
 
 
-def test_check_keeps_local_wav_path_string(tmp_path, capsys) -> None:
+def test_check_rejects_local_wav_path_for_v2(tmp_path, capsys) -> None:
     wav_path = str(tmp_path / "reference.wav")
-    with (
-        patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
-        patch(
-            "pocketsynth.__main__._read_pcm_wav",
-            return_value=(object(), 24000),
-        ) as read_wav,
-    ):
+    with patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]):
         status = main(["check", "--voice", wav_path])
 
-    assert status == 0
-    assert "Voice WAV: OK (sample rate 24000 Hz)" in capsys.readouterr().out
-    read_wav.assert_called_once_with(wav_path)
+    output = capsys.readouterr().out
+    assert status == 1
+    assert "reference-audio voice cloning is unsupported by Pocket ONNX v2" in output
 
 
 def test_synthesize_cli_documents_sentence_split_modes(capsys) -> None:
@@ -261,22 +251,18 @@ def test_voices_list_filters_catalog_without_fetching_audio(tmp_path, capsys) ->
     )
 
 
-def test_check_inspects_managed_voice_without_fetching_audio(capsys) -> None:
+def test_check_rejects_managed_reference_voice_for_v2(capsys) -> None:
     ref = "kyutai-tts-voices:alba-mackenna/casual"
-    prompt = voice_prompt(ref)
-
     with (
-        patch("pocketsynth.__main__.inspect_voice_prompt", return_value=prompt) as inspect,
         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
         patch("pocketsynth.__main__.PocketRuntime.from_pretrained") as factory,
     ):
         status = main(["check", "--offline", "--voice", ref])
 
-    assert status == 0
-    assert f"Managed voice prompt: OK ({ref})" in capsys.readouterr().out
-    inspect.assert_called_once_with(ref, cache_dir=None, offline=True)
-    read_wav.assert_not_called()
+    assert status == 1
+    assert (
+        "reference-audio voice cloning is unsupported by Pocket ONNX v2" in capsys.readouterr().out
+    )
     factory.assert_not_called()
 
 
@@ -290,14 +276,16 @@ def test_synthesize_cli_reports_invalid_managed_voice_cleanly(tmp_path, capsys) 
         patch("pocketsynth.__main__.PocketRuntime.from_pretrained", return_value=context),
         patch(
             "pocketsynth.__main__.synthesize_with_runtime",
-            side_effect=VoicePromptError("Unknown voice prompt"),
+            side_effect=RuntimeCapabilityError(
+                "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported."
+            ),
         ),
     ):
         status = main(
             [
                 "synthesize",
                 "--bundle",
-                "english_2026-04",
+                "english_2026-10",
                 "--offline",
                 "--voice",
                 ref,
@@ -308,4 +296,4 @@ def test_synthesize_cli_reports_invalid_managed_voice_cleanly(tmp_path, capsys) 
         )
 
     assert status == 1
-    assert "FAIL synthesis: Unknown voice prompt" in capsys.readouterr().err
+    assert "FAIL synthesis: Pocket ONNX v2 has no Mimi encoder" in capsys.readouterr().err

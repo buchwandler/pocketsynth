@@ -36,7 +36,7 @@ class FakePocketRuntime:
                 source=source,
                 bundle_id=self.bundle_id,
                 runtime_fingerprint=self.bundle_id,
-                metadata={"kind": "predefined", "name": source},
+                metadata={"kind": "predefined", "bundle_schema_version": 2, "name": source},
             )
         self._prepare_count += 1
         return PreparedVoice(

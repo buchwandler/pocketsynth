@@ -10,11 +10,9 @@ from _output import artifact_path
 from pocketsynth import PocketRuntime
 
 bundle_raw = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE_DIR")
-voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
+voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
 if not bundle_raw:
-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_BUNDLE_DIR=/path/to/pocket-bundle")
-if not voice:
-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav")
+    raise SystemExit("Set POCKETSYNTH_EXAMPLE_BUNDLE_DIR to a local Pocket bundle directory.")
 
 output = artifact_path("first_wav_local.wav")
 with PocketRuntime.load(Path(bundle_raw), precision="int8") as runtime:

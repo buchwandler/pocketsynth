@@ -18,17 +18,17 @@ from pocketsynth.discovery import (
 
 def catalog_item() -> SimpleNamespace:
     return SimpleNamespace(
-        id="english_2026-04",
-        ref="pocket:english_2026-04",
+        id="english_2026-10",
+        ref="pocket:english_2026-10",
         aliases=("english", "en"),
         sample_rate=24_000,
         voices=("alba",),
         default_voice="alba",
         artifacts=(SimpleNamespace(quality="fp16"),),
         metadata={
-            "display_name": "English 2026-04",
+            "display_name": "English 2026-10",
             "language": "en",
-            "profiles": {"int8": {}, "fp32": {}},
+            "profiles": {"int8": {}},
             "predefined_voice_names": ["alba"],
             "source_revision": "bundle-revision",
             "max_token_per_chunk": 512,
@@ -128,13 +128,13 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
     assert isinstance(result, tuple)
     assert isinstance(result[0], DiscoveredBundle)
     assert result[0] == DiscoveredBundle(
-        id="english_2026-04",
-        ref="pocket:english_2026-04",
-        display_name="English 2026-04",
+        id="english_2026-10",
+        ref="pocket:english_2026-10",
+        display_name="English 2026-10",
         aliases=("english", "en"),
         language="en",
         sample_rate=24_000,
-        precisions=("fp16", "fp32", "int8"),
+        precisions=("int8",),
         predefined_voices=("alba",),
         default_voice="alba",
         source_revision="bundle-revision",
@@ -202,8 +202,8 @@ def test_bundle_discovery_adapter_only_lists_catalog_metadata(tmp_path: Path) ->
 
 def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
     bundle = DiscoveredBundle(
-        id="english_2026-04",
-        ref="pocket:english_2026-04",
+        id="english_2026-10",
+        ref="pocket:english_2026-10",
         display_name="English",
         aliases=(),
         language="en",
@@ -215,13 +215,13 @@ def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
         max_tokens=512,
     )
 
-    with patch("pocketsynth.discovery.version", return_value="0.2.2"):
+    with patch("pocketsynth.discovery.version", return_value="0.2.19"):
         identity = runtime_identity(bundle)
         identity_again = runtime_identity(bundle)
 
     assert identity == {
         "engine_version": __version__,
-        "runtime_revision": "0.2.2",
+        "runtime_revision": "0.2.19",
         "request_api_version": str(REQUEST_API_VERSION),
         "catalog_revision": None,
         "bundle_revision": "bundle-revision",
@@ -231,14 +231,14 @@ def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
 
 def test_runtime_identity_supports_installed_bundle_and_no_bundle() -> None:
     bundle = PocketBundle(
-        bundle_id="english_2026-04",
+        bundle_id="english_2026-10",
         path=Path("bundle"),
         tokenizer_path=Path("tokenizer.model"),
         metadata_path=Path("metadata.json"),
         source_revision="installed-revision",
     )
 
-    with patch("pocketsynth.discovery.version", return_value="0.2.2"):
+    with patch("pocketsynth.discovery.version", return_value="0.2.19"):
         with_bundle = runtime_identity(bundle)
         without_bundle = runtime_identity()
 

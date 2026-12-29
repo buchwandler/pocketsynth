@@ -1,4 +1,4 @@
-"""Managed Pocket bundle download with progress and first audio output."""
+"""Download a managed Pocket bundle and render with a native predefined voice."""
 
 from __future__ import annotations
 
@@ -9,15 +9,12 @@ from _output import artifact_path
 from pocketsynth import ConsoleAssetProgress
 from pocketsynth.convenience import synthesize_to_wav
 
-voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
-if not voice:
-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav")
-
+voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
 output = artifact_path("download_and_synthesize.wav")
 synthesize_to_wav(
     "Hello from a managed Pocket bundle.",
     output,
-    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04"),
+    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10"),
     voice=voice,
     precision="int8",
     progress=ConsoleAssetProgress(),

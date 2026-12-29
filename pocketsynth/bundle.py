@@ -11,7 +11,13 @@ from typing import Any, Literal
 
 from .errors import BundleNotFoundError, UnsupportedBundleError
 
-Precision = Literal["int8", "fp32"]
+Precision = Literal["int8"]
+
+
+def _validate_precision(value: object) -> Precision:
+    if value != "int8":
+        raise UnsupportedBundleError("Pocket ONNX v2 supports only the 'int8' profile")
+    return "int8"
 
 
 def _validated_default_temperature(value: object, *, source: str) -> float | None:
@@ -103,11 +109,14 @@ class BundleMetadata:
         missing = sorted(required - set(raw))
         if missing:
             raise UnsupportedBundleError(f"Pocket bundle metadata is missing: {', '.join(missing)}")
+        schema_version = raw["schema_version"]
+        if not isinstance(schema_version, int) or isinstance(schema_version, bool):
+            raise UnsupportedBundleError(f"{source} schema_version must be an integer")
         return cls(
             path=source.resolve(),
             bundle_name=str(raw["bundle_name"]),
             language=str(raw["language"]),
-            schema_version=int(raw["schema_version"]),
+            schema_version=schema_version,
             sample_rate=int(raw["sample_rate"]),
             samples_per_frame=int(raw["samples_per_frame"]),
             max_token_per_chunk=int(raw["max_token_per_chunk"]),
@@ -156,16 +165,25 @@ class BundlePaths:
     flow_lm_main: Path
     flow_lm_flow: Path
     mimi_decoder: Path
-    mimi_encoder: Path
+    mimi_encoder: Path | None
     text_conditioner: Path
     precision: Precision
 
     @classmethod
     def from_directory(cls, directory: str | Path, *, precision: Precision = "int8") -> BundlePaths:
+        precision = _validate_precision(precision)
         root = Path(directory).expanduser().resolve()
         metadata = BundleMetadata.load(root / "bundle.json")
-        if precision not in {"int8", "fp32"}:
-            raise ValueError("precision must be 'int8' or 'fp32'")
+        if metadata.schema_version != 2:
+            raise UnsupportedBundleError(
+                f"Pocket ONNX v2 requires bundle schema_version 2; found {metadata.schema_version}"
+            )
+        if metadata.raw and metadata.raw.get("supports_voice_cloning") is True:
+            raise UnsupportedBundleError("Pocket ONNX v2 cannot load a reference-cloning bundle")
+        if any((root / name).exists() for name in ("mimi_encoder.onnx", "mimi_encoder_int8.onnx")):
+            raise UnsupportedBundleError(
+                "Pocket ONNX v2 bundle must not include Mimi encoder artifacts"
+            )
 
         def required(name: str) -> Path:
             path = root / name
@@ -173,17 +191,15 @@ class BundlePaths:
                 raise BundleNotFoundError(f"Missing Pocket bundle artifact: {path}")
             return path
 
-        suffix = "_int8.onnx" if precision == "int8" else ".onnx"
-        # Match the current upstream Python runtime profile: encoder and text conditioner stay FP32.
         return cls(
             root=root,
             metadata=metadata,
             tokenizer=required(metadata.tokenizer_file),
             bos_conditioning=required(metadata.bos_before_voice_file),
-            flow_lm_main=required(f"flow_lm_main{suffix}"),
-            flow_lm_flow=required(f"flow_lm_flow{suffix}"),
-            mimi_decoder=required(f"mimi_decoder{suffix}"),
-            mimi_encoder=required("mimi_encoder.onnx"),
+            flow_lm_main=required("flow_lm_main_int8.onnx"),
+            flow_lm_flow=required("flow_lm_flow.onnx"),
+            mimi_decoder=required("mimi_decoder.onnx"),
+            mimi_encoder=None,
             text_conditioner=required("text_conditioner.onnx"),
             precision=precision,
         )
@@ -195,6 +211,5 @@ class BundlePaths:
             "flow_lm_main": self.flow_lm_main,
             "flow_lm_flow": self.flow_lm_flow,
             "mimi_decoder": self.mimi_decoder,
-            "mimi_encoder": self.mimi_encoder,
             "text_conditioner": self.text_conditioner,
         }

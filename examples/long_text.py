@@ -16,7 +16,7 @@ TEXT = (
     "Dr. Smith arrived early. He reviewed the notes carefully. "
     "Then he started the presentation. The audience listened closely."
 )
-BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
+BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10")
 OFFLINE = os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1"
 
 

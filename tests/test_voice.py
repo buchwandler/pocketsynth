@@ -133,7 +133,7 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
             runtime,
             "alba",
             sample_rate=24000,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
             predefined_voices=("alba",),
         )
 
@@ -141,17 +141,18 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
     runtime.prepare_predefined_voice.assert_called_once_with("alba")
     runtime.prepare_voice.assert_not_called()
     assert voice.state is state
-    assert voice.bundle_id == "english_2026-04"
-    assert voice.runtime_fingerprint == "english_2026-04"
+    assert voice.bundle_id == "english_2026-10"
+    assert voice.runtime_fingerprint == "english_2026-10"
     assert voice.fingerprint is not None
     assert voice.metadata == {
         "kind": "predefined",
+        "bundle_schema_version": 2,
         "name": "alba",
         "source_revision": None,
     }
     assert voice.identity == {
         "kind": "predefined",
-        "bundle_id": "english_2026-04",
+        "bundle_id": "english_2026-10",
         "name": "alba",
         "source_revision": None,
     }
@@ -182,7 +183,7 @@ def test_path_object_matching_voice_name_remains_a_local_prompt() -> None:
             runtime,
             source,
             sample_rate=24000,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
             predefined_voices=("alba",),
         )
 
@@ -272,7 +273,7 @@ def test_reference_voice_fingerprint_uses_canonical_audio(tmp_path: Path) -> Non
             MagicMock(),
             str(path),
             sample_rate=24_000,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
         )
 
     first = prepare(reference)
@@ -302,19 +303,19 @@ def test_predefined_voice_fingerprint_includes_bundle_name_and_revision() -> Non
             predefined_voices=(name,),
         )
 
-    first = prepare("english_2026-04", "alba", "revision-1")
-    same = prepare("english_2026-04", "alba", "revision-1")
+    first = prepare("english_2026-10", "alba", "revision-1")
+    same = prepare("english_2026-10", "alba", "revision-1")
     assert first.fingerprint == same.fingerprint
     assert first.identity == same.identity
     assert first.identity == {
         "kind": "predefined",
-        "bundle_id": "english_2026-04",
+        "bundle_id": "english_2026-10",
         "name": "alba",
         "source_revision": "revision-1",
     }
-    assert first.fingerprint != prepare("english_2026-04", "alba", "revision-2").fingerprint
-    assert first.fingerprint != prepare("french_24l", "alba", "revision-1").fingerprint
-    assert first.fingerprint != prepare("english_2026-04", "voice2", "revision-1").fingerprint
+    assert first.fingerprint != prepare("english_2026-10", "alba", "revision-2").fingerprint
+    assert first.fingerprint != prepare("french", "alba", "revision-1").fingerprint
+    assert first.fingerprint != prepare("english_2026-10", "voice2", "revision-1").fingerprint
 
 
 def test_managed_voice_ref_resolves_before_path_detection_and_preserves_metadata(
@@ -345,7 +346,7 @@ def test_managed_voice_ref_resolves_before_path_detection_and_preserves_metadata
             runtime,
             ref,
             sample_rate=24_000,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
             managed_voice_resolver=resolver,
         )
 
@@ -409,7 +410,7 @@ def test_pinned_prompt_info_is_accepted_and_exposed_as_managed_identity(tmp_path
             runtime,
             info,
             sample_rate=24_000,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
             source_revision="bundle-revision",
             managed_voice_resolver=resolver,
         )

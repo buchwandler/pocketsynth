@@ -117,16 +117,7 @@ def _voice_details(metadata: Mapping[str, Any]) -> tuple[DiscoveredVoice, ...]:
 def _from_catalog_item(item: Any) -> DiscoveredBundle:
     metadata = dict(item.metadata or {})
     profiles = metadata.get("profiles")
-    precisions = (
-        {quality for quality in profiles if isinstance(quality, str)}
-        if isinstance(profiles, Mapping)
-        else set()
-    )
-    precisions.update(
-        quality
-        for artifact in item.artifacts
-        if isinstance((quality := artifact.quality), str) and quality
-    )
+    precisions = {"int8"} if isinstance(profiles, Mapping) and "int8" in profiles else set()
     raw_voices = metadata.get("predefined_voice_names")
     if isinstance(raw_voices, Sequence) and not isinstance(raw_voices, (str, bytes)):
         predefined_voices = tuple(name for name in raw_voices if isinstance(name, str))

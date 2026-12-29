@@ -1,4 +1,4 @@
-"""Run selected PocketSynth examples without surprising network downloads."""
+"""Run supported PocketSynth synthesis examples without surprising downloads."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ _ARTIFACT_DIR = _PROJECT_ROOT / "example-artifacts"
 
 EXAMPLES = (
     ("predefined_voice.py", "managed"),
-    ("kyutai_voice.py", "managed"),
     ("quickstart.py", "managed"),
     ("local_bundle.py", "local"),
     ("basic.py", "managed"),
@@ -45,13 +44,10 @@ def _validate_wav(path: Path) -> None:
 
 
 def _run_example(name: str, *, env: dict[str, str]) -> Path:
-    script = _EXAMPLES_DIR / name
-    output_dir = _ARTIFACT_DIR / f"examples__{name.replace('.py', '')}"
+    output_dir = _ARTIFACT_DIR / f"examples__{name.removesuffix('.py')}"
     output_dir.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, str(script)]
-    if name == "kyutai_voice.py":
-        command.extend(["--output", str(output_dir / "kyutai_casual.wav")])
-    elif name == "quickstart.py":
+    command = [sys.executable, str(_EXAMPLES_DIR / name)]
+    if name == "quickstart.py":
         command.extend(
             [
                 "--voice",
@@ -87,7 +83,7 @@ def _run_example(name: str, *, env: dict[str, str]) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run PocketSynth examples")
+    parser = argparse.ArgumentParser(description="Run supported PocketSynth examples")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--managed-only", action="store_true", help="Run managed examples only")
     mode.add_argument("--local-only", action="store_true", help="Run local examples only")
@@ -103,7 +99,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     bundle_dir = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE_DIR")
-    voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
     include_managed = args.managed_only or args.include_network
     include_local = not args.managed_only
     if args.local_only:
@@ -111,8 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         include_managed = False
 
     runnable: list[tuple[str, str]] = []
-    for example in EXAMPLES:
-        name, kind = example
+    for name, kind in EXAMPLES:
         if kind == "local":
             if not include_local or not bundle_dir:
                 reason = (
@@ -125,32 +119,20 @@ def main(argv: list[str] | None = None) -> int:
         elif not include_managed:
             print(f"SKIP {name} (managed downloads disabled; use --include-network)")
             continue
-        runnable.append(example)
+        runnable.append((name, kind))
 
-    if runnable and not voice:
-        standalone = [
-            example
-            for example in runnable
-            if example[0] in {"predefined_voice.py", "kyutai_voice.py"}
-        ]
-        if standalone:
-            for name, _kind in runnable:
-                if (name, _kind) not in standalone:
-                    print(f"SKIP {name} (POCKETSYNTH_EXAMPLE_VOICE not set)")
-            runnable = standalone
-        else:
-            print("ERROR: Set POCKETSYNTH_EXAMPLE_VOICE to a supported PCM WAV reference prompt.")
-            return 1
     if not runnable:
         print("No examples to run. Configure a local bundle or pass --include-network.")
         return 0
 
-    env = {"POCKETSYNTH_EXAMPLE_VOICE": voice or ""}
+    env = {
+        "POCKETSYNTH_EXAMPLE_VOICE": os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba"),
+        "POCKETSYNTH_EXAMPLE_BUNDLE": os.environ.get(
+            "POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10"
+        ),
+    }
     if bundle_dir:
         env["POCKETSYNTH_EXAMPLE_BUNDLE_DIR"] = bundle_dir
-    env["POCKETSYNTH_EXAMPLE_BUNDLE"] = os.environ.get(
-        "POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04"
-    )
     if args.offline:
         env["POCKETSYNTH_EXAMPLE_OFFLINE"] = "1"
 

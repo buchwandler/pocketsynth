@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -9,7 +10,9 @@ from pocketsynth.errors import (
     EmptyTextError,
     InvalidLanguageError,
     ModelInferenceError,
+    RuntimeCapabilityError,
     RuntimeClosedError,
+    UnsupportedBundleError,
 )
 from pocketsynth.runtime import PocketRuntime
 from pocketsynth.types import SynthesisRequest, SynthesisSegment
@@ -60,7 +63,7 @@ def make_runtime(
     *, recommendation: int | None = 9, default_temperature: float | None = None
 ) -> tuple[PocketRuntime, FakeInferenceRuntime]:
     metadata = FakeBundleMetadata(
-        language="english_2026-04",
+        language="english_2026-10",
         model_recommended_frames_after_eos=recommendation,
         default_temperature=default_temperature,
     )
@@ -71,14 +74,41 @@ def make_runtime(
             metadata=metadata,  # type: ignore[arg-type]
             tokenizer_path=MagicMock(),
             runtime=backend,
-            bundle_id="english_2026-04",
+            bundle_id="english_2026-10",
             precision="int8",
         )
     return runtime, backend
 
 
 def make_voice() -> PreparedVoice:
-    return PreparedVoice(state=object(), sample_rate=24_000, bundle_id="english_2026-04")
+    return PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="english_2026-10",
+        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
+    )
+
+
+def test_prepare_voice_rejects_reference_inputs_and_legacy_states() -> None:
+    runtime, backend = make_runtime()
+    legacy_state = PreparedVoice(
+        state=object(),
+        sample_rate=24_000,
+        bundle_id="english_2026-10",
+        metadata={"kind": "predefined", "name": "alba"},
+    )
+
+    for source in (
+        Path("reference.wav"),
+        "reference.wav",
+        "kyutai-tts-voices:alba-mackenna/casual",
+        (np.zeros(4, dtype=np.float32), 24_000),
+        legacy_state,
+    ):
+        with pytest.raises(RuntimeCapabilityError, match="unsupported"):
+            runtime.prepare_voice(source)
+
+    assert backend.calls == []
 
 
 def test_synthesize_renders_one_atomic_request_and_propagates_config() -> None:
@@ -333,8 +363,8 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
         patch.object(PocketRuntime, "from_resolved", return_value=opened) as open_resolved,
     ):
         result = PocketRuntime.from_pretrained(
-            "english_2026-04",
-            precision="fp32",
+            "english_2026-10",
+            precision="int8",
             cache_dir="cache",
             offline=True,
             refresh_catalog=True,
@@ -347,8 +377,8 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
 
     assert result is opened
     install.assert_called_once_with(
-        "english_2026-04",
-        precision="fp32",
+        "english_2026-10",
+        precision="int8",
         cache_dir="cache",
         offline=True,
         refresh_catalog=True,
@@ -364,3 +394,13 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
         offline=True,
         progress=progress,
     )
+
+
+def test_from_pretrained_rejects_unverified_precision_before_install() -> None:
+    with (
+        patch("pocketsynth.runtime.install_pretrained_bundle") as install,
+        pytest.raises(UnsupportedBundleError, match="only the 'int8' profile"),
+    ):
+        PocketRuntime.from_pretrained("english_2026-10", precision="fp32")  # type: ignore[arg-type]
+
+    install.assert_not_called()

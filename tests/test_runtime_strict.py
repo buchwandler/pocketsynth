@@ -21,7 +21,6 @@ from pocketsynth.runtime import PocketRuntime
 from pocketsynth.types import LinguisticToken, PronunciationOverride, SynthesisRequest
 from pocketsynth.voice import PreparedVoice
 from pocketsynth.voice_level import VoiceLevelConfig
-from pocketsynth.voice_prompts import VoicePromptInfo
 from tests.fakes import FakeBundleMetadata
 
 
@@ -102,7 +101,7 @@ def make_voice(
         sample_rate=sample_rate,
         bundle_id=bundle_id,
         fingerprint="voice-fingerprint",
-        metadata=metadata or {},
+        metadata=metadata or {"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
         source_revision=source_revision,
     )
 
@@ -416,7 +415,7 @@ def test_infer_tokens_capacity_guard_uses_public_typed_error() -> None:
 def test_predefined_voice_uses_catalog_gain_and_revision_identity() -> None:
     runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
     voice = make_voice(
-        metadata={"kind": "predefined", "name": "alba"},
+        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
         source_revision="revision-1",
     )
 
@@ -444,65 +443,38 @@ def test_predefined_voice_uses_catalog_gain_and_revision_identity() -> None:
     }
 
 
-def test_reference_voice_without_catalog_gain_reports_missing_calibration() -> None:
-    runtime, _, _ = make_runtime()
+def test_reference_voice_state_is_rejected_by_v2() -> None:
+    runtime, _, backend = make_runtime()
     voice = make_voice(metadata={"kind": "reference"})
 
-    result = runtime.synthesize(
-        SynthesisRequest(id="reference", text="hello"),
-        voice=voice,
-        voice_level=VoiceLevelConfig(mode="calibrated"),
-    )
+    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
+        runtime.synthesize(
+            SynthesisRequest(id="reference", text="hello"),
+            voice=voice,
+            voice_level=VoiceLevelConfig(mode="calibrated"),
+        )
 
-    np.testing.assert_array_equal(result.audio, np.arange(5, dtype=np.float32))
-    assert result.metadata["voice_identity"] == {
-        "kind": "reference",
-        "sha256": "voice-fingerprint",
-        "sample_rate": 24_000,
-    }
-    assert result.metadata["voice_level_application"]["source"] == "missing_calibration"
+    assert backend.calls == []
 
 
-def test_managed_reference_does_not_use_predefined_voice_calibration() -> None:
-    runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
-    info = VoicePromptInfo(
-        ref="kyutai-tts-voices:alba-mackenna/casual",
-        source_repository="kyutai/tts-voices",
-        source_revision="prompt-revision",
-        source_path="alba-mackenna/casual.wav",
-        size=1234,
-        sha256="a" * 64,
-        license="cc-by-4.0",
-        dataset="alba-mackenna",
-        variant="casual",
-    )
+def test_managed_reference_voice_state_is_rejected_by_v2() -> None:
+    runtime, _, backend = make_runtime()
     voice = make_voice(metadata={"kind": "managed_reference"})
-    voice = PreparedVoice(
-        state=voice.state,
-        sample_rate=voice.sample_rate,
-        bundle_id=voice.bundle_id,
-        metadata=voice.metadata,
-        fingerprint=voice.fingerprint,
-        source_revision=voice.source_revision,
-        voice_prompt=info,
-    )
 
-    result = runtime.synthesize(
-        SynthesisRequest(id="managed", text="hello"),
-        voice=voice,
-        voice_level=VoiceLevelConfig(mode="calibrated"),
-    )
+    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
+        runtime.synthesize(
+            SynthesisRequest(id="managed", text="hello"),
+            voice=voice,
+            voice_level=VoiceLevelConfig(mode="calibrated"),
+        )
 
-    assert result.metadata["voice_identity"]["kind"] == "managed_reference"
-    assert result.metadata["voice_identity"]["source_sha256"] == info.sha256
-    assert result.metadata["voice_level_application"]["source"] == "missing_calibration"
-    np.testing.assert_array_equal(result.audio, np.arange(5, dtype=np.float32))
+    assert backend.calls == []
 
 
 def test_explicit_voice_gain_overrides_calibration_policy() -> None:
     runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
     voice = make_voice(
-        metadata={"kind": "predefined", "name": "alba"},
+        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
         source_revision="revision-1",
     )
 

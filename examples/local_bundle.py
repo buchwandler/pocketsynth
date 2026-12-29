@@ -1,4 +1,4 @@
-"""Minimal local Pocket bundle text-to-WAV example."""
+"""Synthesize from a local Pocket bundle with a native predefined voice."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from pocketsynth import PocketRuntime
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Synthesize from a local Pocket bundle")
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle-dir", type=Path, required=True)
-    parser.add_argument("--voice", required=True, help="predefined voice name or mono PCM16 WAV")
+    parser.add_argument("--voice", default="alba", help="bundle-declared native predefined voice")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
+    parser.add_argument("--precision", choices=("int8",), default="int8")
     parser.add_argument("text", nargs="?", default="Hello from Pocket.")
     args = parser.parse_args(argv)
     output = args.output or artifact_path("local_bundle.wav")

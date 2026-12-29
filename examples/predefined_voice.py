@@ -8,7 +8,7 @@ from _output import artifact_path
 
 from pocketsynth import PocketRuntime
 
-BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
+BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10")
 OFFLINE = os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1"
 
 

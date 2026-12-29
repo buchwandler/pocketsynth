@@ -31,8 +31,9 @@ from tests.fakes import FakeBundleMetadata
 
 
 def test_normalize_pocket_ref():
-    assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-04"
+    assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-10"
     assert normalize_pocket_ref("pocket:german") == "pocket:german"
+    assert normalize_pocket_ref("french_24l") == "pocket:french"
     with pytest.raises(BundleNotFoundError):
         normalize_pocket_ref("piper:en_US-lessac-medium")
 
@@ -99,8 +100,18 @@ def test_flow_voice_state_is_isolated_across_backend_inference_calls() -> None:
     state_b_array = np.array([8.0], dtype=np.float32)
     state_a = PocketVoiceState(flow_state={"carry": state_a_array}, sample_rate=24_000)
     state_b = PocketVoiceState(flow_state={"carry": state_b_array}, sample_rate=24_000)
-    voice_a = PreparedVoice(state=state_a, sample_rate=24_000, bundle_id="parity-test")
-    voice_b = PreparedVoice(state=state_b, sample_rate=24_000, bundle_id="parity-test")
+    voice_a = PreparedVoice(
+        state=state_a,
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
+    voice_b = PreparedVoice(
+        state=state_b,
+        sample_rate=24_000,
+        bundle_id="parity-test",
+        metadata={"kind": "predefined", "bundle_schema_version": 2},
+    )
 
     with (
         patch("pocketsynth.runtime.PocketFrontend"),
@@ -185,7 +196,7 @@ def test_huggingface_dependency_error_explains_pocketsynth_install() -> None:
 
 def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> None:
     bundle = {
-        "bundle_name": "english_2026-04",
+        "bundle_name": "english_2026-10",
         "language": "en",
         "schema_version": 2,
         "sample_rate": 24000,
@@ -197,8 +208,8 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
     metadata_path = tmp_path / "bundle.json"
     metadata_path.write_text(json.dumps(bundle), encoding="utf-8")
     resolved = ResolvedPocketBundle(
-        ref="pocket:english_2026-04",
-        bundle_id="english_2026-04",
+        ref="pocket:english_2026-10",
+        bundle_id="english_2026-10",
         path=tmp_path,
         tokenizer_path=tmp_path / "tokenizer.model",
         metadata_path=metadata_path,
@@ -270,15 +281,16 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
     assert voice.state is state
     assert voice.metadata == {
         "kind": "predefined",
+        "bundle_schema_version": 2,
         "name": "alba",
         "source_revision": "catalog-revision",
     }
-    assert voice.bundle_id == "english_2026-04"
+    assert voice.bundle_id == "english_2026-10"
 
 
 def test_managed_bundle_rejects_catalog_voice_name_disagreement(tmp_path: Path) -> None:
     bundle = {
-        "bundle_name": "english_2026-04",
+        "bundle_name": "english_2026-10",
         "language": "en",
         "schema_version": 2,
         "sample_rate": 24000,
@@ -291,8 +303,8 @@ def test_managed_bundle_rejects_catalog_voice_name_disagreement(tmp_path: Path) 
     metadata_path = tmp_path / "bundle.json"
     metadata_path.write_text(json.dumps(bundle), encoding="utf-8")
     resolved = ResolvedPocketBundle(
-        ref="pocket:english_2026-04",
-        bundle_id="english_2026-04",
+        ref="pocket:english_2026-10",
+        bundle_id="english_2026-10",
         path=tmp_path,
         tokenizer_path=tmp_path / "tokenizer.model",
         metadata_path=metadata_path,

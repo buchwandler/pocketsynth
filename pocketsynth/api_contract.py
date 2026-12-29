@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-REQUEST_API_VERSION = 1
+REQUEST_API_VERSION = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +49,8 @@ def request_api_contract() -> RequestApiContract:
         supports_pronunciation_overrides=False,
         supports_whole_request_phonemes=False,
         supports_named_voices=True,
-        supports_reference_voice=True,
-        supports_managed_reference_voice=True,
+        supports_reference_voice=False,
+        supports_managed_reference_voice=False,
         supports_word_timings=False,
         supports_voice_level=True,
         supports_request_measurement=True,

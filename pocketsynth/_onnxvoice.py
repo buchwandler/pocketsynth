@@ -22,7 +22,15 @@ from .errors import (
     UnsupportedBundleError,
 )
 
-_ONNXVOICE_MINIMUM_VERSION = "0.2.4"
+_ONNXVOICE_MINIMUM_VERSION = "0.2.19"
+_POCKET_BUNDLE_ID_MIGRATIONS = {
+    "english_2026-04": "english_2026-10",
+    "french_24l": "french",
+    "german_24l": "german",
+    "italian_24l": "italian",
+    "portuguese_24l": "portuguese",
+    "spanish_24l": "spanish",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,12 +60,14 @@ def normalize_pocket_ref(ref: str) -> str:
     if not isinstance(ref, str) or not ref.strip():
         raise BundleNotFoundError("Pocket bundle reference must not be empty")
     value = ref.strip()
-    if ":" not in value:
-        return f"pocket:{value}"
-    system, item_id = value.split(":", 1)
-    if system.casefold() != "pocket" or not item_id:
-        raise BundleNotFoundError(f"Not a Pocket bundle reference: {ref!r}")
-    return f"pocket:{item_id}"
+    if ":" in value:
+        system, item_id = value.split(":", 1)
+        if system.casefold() != "pocket" or not item_id:
+            raise BundleNotFoundError(f"Not a Pocket bundle reference: {ref!r}")
+    else:
+        item_id = value
+    migrated_id = _POCKET_BUNDLE_ID_MIGRATIONS.get(item_id, item_id)
+    return f"pocket:{migrated_id}"
 
 
 def normalize_provider_request(

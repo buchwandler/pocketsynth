@@ -112,7 +112,7 @@ def test_synthesize_uses_runtime_and_prepares_voice() -> None:
             lsd_steps=2,
             max_frames=100,
             frames_after_eos=0,
-            precision="fp32",
+            precision="int8",
             cache_dir="cache",
             offline=True,
             refresh_catalog=True,
@@ -127,7 +127,7 @@ def test_synthesize_uses_runtime_and_prepares_voice() -> None:
     np.testing.assert_array_equal(result.audio, expected.audio)
     factory.assert_called_once_with(
         "test-bundle",
-        precision="fp32",
+        precision="int8",
         cache_dir="cache",
         offline=True,
         refresh_catalog=True,

@@ -201,6 +201,7 @@ def prepare_voice(
             runtime_fingerprint=bundle_id,
             metadata={
                 "kind": "predefined",
+                "bundle_schema_version": 2,
                 "name": source,
                 "source_revision": source_revision,
             },

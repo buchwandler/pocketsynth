@@ -27,7 +27,7 @@ def _assert_wav(path: Path) -> None:
 
 def _render(cache_dir: Path, output: Path, *, offline: bool) -> None:
     with PocketRuntime.from_pretrained(
-        "english_2026-04", precision="int8", cache_dir=cache_dir, offline=offline
+        "english_2026-10", precision="int8", cache_dir=cache_dir, offline=offline
     ) as runtime:
         assert "alba" in runtime.predefined_voices
         result = runtime.synthesize_text(

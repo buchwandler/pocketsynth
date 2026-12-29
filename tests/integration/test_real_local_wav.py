@@ -24,17 +24,16 @@ def _assert_wav(path: Path, *, sample_rate: int) -> None:
     assert np.max(np.abs(samples)) > 0
 
 
-def test_real_local_bundle_produces_wav(tmp_path: Path) -> None:
+def test_real_local_bundle_native_voice_produces_wav(tmp_path: Path) -> None:
     bundle_raw = os.environ.get("POCKETSYNTH_TEST_BUNDLE_DIR")
-    voice = os.environ.get("POCKETSYNTH_TEST_VOICE_WAV")
-    if not bundle_raw or not voice:
-        pytest.skip("set POCKETSYNTH_TEST_BUNDLE_DIR and POCKETSYNTH_TEST_VOICE_WAV")
+    if not bundle_raw:
+        pytest.skip("set POCKETSYNTH_TEST_BUNDLE_DIR")
 
     bundle = Path(bundle_raw)
     expected_rate = BundleMetadata.load(bundle / "bundle.json").sample_rate
-    output = tmp_path / "local.wav"
+    output = tmp_path / "local-predefined.wav"
     with PocketRuntime.load(bundle, precision="int8") as runtime:
-        result = runtime.synthesize_text("Local Pocket smoke test.", voice=voice)
+        result = runtime.synthesize_text("Local Pocket v2 smoke test.", voice="alba")
         assert result.sample_rate == expected_rate
         assert result.duration_seconds > 0
         assert np.all(np.isfinite(result.audio))

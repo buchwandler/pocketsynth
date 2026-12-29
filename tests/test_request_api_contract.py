@@ -29,7 +29,7 @@ PUBLIC_RUNTIME_ERRORS = (
 def test_request_api_contract_is_public() -> None:
     contract = request_api_contract()
 
-    assert REQUEST_API_VERSION == 1
+    assert REQUEST_API_VERSION == 2
     assert isinstance(contract, RequestApiContract)
     assert contract.version == REQUEST_API_VERSION
     assert contract.request_type is SynthesisRequest
@@ -51,8 +51,8 @@ def test_request_api_contract_declares_atomic_caller_owned_boundaries() -> None:
     assert contract.supports_pronunciation_overrides is False
     assert contract.supports_whole_request_phonemes is False
     assert contract.supports_named_voices is True
-    assert contract.supports_reference_voice is True
-    assert contract.supports_managed_reference_voice is True
+    assert contract.supports_reference_voice is False
+    assert contract.supports_managed_reference_voice is False
     assert contract.supports_word_timings is False
     assert contract.supports_voice_level is True
     assert contract.supports_request_measurement is True
@@ -71,7 +71,7 @@ def test_request_api_contract_import_is_dependency_light() -> None:
 import sys
 from pocketsynth import request_api_contract
 contract = request_api_contract()
-assert contract.version == 1
+assert contract.version == 2
 assert 'onnxvoice' not in sys.modules
 assert 'pocketsynth.convenience' not in sys.modules
 assert 'pocketsynth.text_split' not in sys.modules

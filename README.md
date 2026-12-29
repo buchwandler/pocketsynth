@@ -5,13 +5,13 @@
 
 # PocketSynth
 
-PocketSynth is a Python synthesis engine for Pocket TTS ONNX bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, voice-prompt preparation, and Pocket generation controls while delegating managed reference-voice catalog/fetch/cache/provenance to Voicefolio and Pocket model bundle assets/runtime execution to OnnxVoice.
+PocketSynth is a Python synthesis engine for verified Pocket TTS ONNX v2 bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, native predefined-voice preparation, and generation controls while delegating bundle assets and runtime execution to OnnxVoice. Voicefolio prompt catalogs remain available for metadata inspection only. Pocket ONNX v2 has no Mimi encoder, so reference-audio cloning is unsupported.
 
 Document parsing, SSMD, written-to-spoken semantic preparation, logical voice binding, semantic pauses, markers, timeline composition, and final mastering are intentionally outside PocketSynth.
 
 ## Install
 
-Install PocketSynth with the OnnxVoice CPU runtime; Voicefolio core is included for managed reference voices:
+Install PocketSynth with the OnnxVoice CPU runtime. Voicefolio core is included for reference-prompt metadata inspection:
 
 ```bash
 python -m pip install 'pocketsynth[cpu]'
@@ -19,16 +19,16 @@ python -m pip install 'pocketsynth[cpu]'
 
 The `gpu` extra selects OnnxVoice's GPU runtime. `playback` adds `sounddevice` for `RenderedSegment.play()`.
 
-Voicefolio owns the managed reference-voice catalog snapshot, WAV fetching, cache integrity, offline behavior, and prompt provenance; PocketSynth converts verified WAVs into Pocket conditioning. OnnxVoice remains responsible for Pocket model bundles and runtime execution. The supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.4,<0.3`; the `gpu` extra selects OnnxVoice's GPU runtime and `playback` adds `sounddevice` only for `RenderedSegment.play()`.
+Voicefolio owns the managed reference-prompt catalog snapshot, metadata lookup, cache, offline behavior, and provenance. PocketSynth does not use Voicefolio WAVs for Pocket ONNX v2 synthesis. OnnxVoice remains responsible for Pocket model bundles and runtime execution. Supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.19,<0.3`.
 
 ## Direct engine use
 
-Use `PocketRuntime` for a reusable local or managed bundle session. Prepare a voice once and reuse it across independent requests:
+Use `PocketRuntime` for a reusable local or managed bundle session. Prepare a native predefined voice once and reuse it across independent requests:
 
 ```python
 from pocketsynth import PocketRuntime, SynthesisRequest
 
-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
+with PocketRuntime.from_pretrained("english_2026-10") as runtime:
     request = SynthesisRequest(
         id="line-001",
         text="Hello from Pocket.",
@@ -41,13 +41,13 @@ with PocketRuntime.from_pretrained("english_2026-04") as runtime:
     result.save_wav("example-artifacts/hello.wav")
 ```
 
-`PocketRuntime.synthesize()` is strict and atomic. It encodes the complete request once, then either performs one inference or raises `SynthesisInputTooLongError`. It never splits text. `config=` accepts a validated `GenerationConfig`; `synthesize_text()` is a strict plain-text wrapper that prepares non-`PreparedVoice` inputs.
+`PocketRuntime.synthesize()` is strict and atomic. It encodes the complete request once, then either performs one inference or raises `SynthesisInputTooLongError`. It never splits text. `config=` accepts a validated `GenerationConfig`; `synthesize_text()` is a strict plain-text wrapper that prepares a bundle-declared native predefined voice.
 
-`runtime.measure_request(request)` validates and encodes the complete request without preparing a voice, fetching assets, inferring, or splitting text. It returns a public `RequestMeasure` with `amount`, `maximum`, `unit` (`"tokens"`), and `fits`; an oversized measurement reports `fits=False`, while `synthesize()` still raises `SynthesisInputTooLongError` before inference. Measurement and synthesis share their request encoding path, so callers do not need to inspect `runtime.frontend` or `runtime.metadata`.
+`runtime.measure_request(request)` validates and encodes the complete request without preparing a voice, fetching assets, inferring, or splitting text. It returns a public `RequestMeasure` with `amount`, `maximum`, `unit` (`"tokens"`), and `fits`; an oversized measurement reports `fits=False`, while `synthesize()` still raises `SynthesisInputTooLongError` before inference.
 
-`request_api_contract()` returns the versioned public capability declaration (`REQUEST_API_VERSION == 1`), including caller-owned text boundaries and the features supported by this engine. Creating the descriptor does not inspect assets or open a runtime. Import `AssetError`, `AssetDownloadError`, `AssetAccessError`, `AssetCacheError`, `CatalogUnavailableError`, `OfflineAssetError`, `SessionCreationError`, and `RuntimeCapabilityError` from `pocketsynth` for typed handling of public asset/runtime failures.
+`request_api_contract()` returns the versioned public capability declaration (`REQUEST_API_VERSION == 2`). Pocket ONNX v2 supports native predefined voices only. Reference WAVs, managed reference prompts, and legacy embedding-based voice states are explicitly unsupported. Creating the descriptor does not inspect assets or open a runtime. Import the typed public asset/runtime errors from `pocketsynth` for explicit failure handling.
 
-`PocketRuntime.load(directory)` opens a local bundle without catalog access or network activity. `PocketRuntime.from_pretrained(bundle)` resolves and opens a managed bundle through OnnxVoice.
+`PocketRuntime.load(directory)` opens a local v2 bundle without catalog access or network activity. `PocketRuntime.from_pretrained(bundle)` resolves and opens a managed bundle through OnnxVoice.
 
 Document-friendly splitting is available only from the explicit convenience module:
 
@@ -57,7 +57,7 @@ from pocketsynth.convenience import synthesize_to_wav
 synthesize_to_wav(
     "Hello from Pocket.",
     "example-artifacts/hello-convenience.wav",
-    bundle="english_2026-04",
+    bundle="english_2026-10",
     voice="alba",
     sentence_split="phrasplit",  # opt in to sentence segmentation
 )
@@ -69,11 +69,7 @@ synthesize_to_wav(
 
 Input text must already be speakable. PocketSynth does not parse documents, expand numbers or dates, or apply pronunciation directives. Strict synthesis neither segments sentences nor subdivides at the model token limit. Oversized requests fail with `SynthesisInputTooLongError`.
 
-Model-facing prompt settings are separate from application semantic text preparation. Bundle metadata may explicitly provide `append_terminal_punctuation`, `capitalize_first_letter`, and `replace_characters`, alongside `remove_semicolons` and `pad_with_spaces_for_short_inputs`. For legacy bundles that omit a setting, metadata preserves the omission (`None`) and PocketSynth retains its pre-parity behavior for that setting. Explicit `false` is distinct from omission. Replacement maps are validated and exposed as immutable mappings; an empty map is distinct from an omitted map.
-
-At Pocket TTS revision `796abfa0037a4172e9334566b3cfbf6df8eec240`, the model constructor defaults terminal punctuation and first-letter capitalization to enabled. Per-model configs provide distinct replacement mappings, for example English `english_2026-04.yaml` replaces curly apostrophes, while French `french_24l.yaml` also removes quotes and brackets, replaces selected punctuation, and removes semicolons. PocketSynth does not infer these per-model values for legacy bundles. Exporters should write the intended settings explicitly. The current OnnxVoice catalog metadata path propagates the semicolon and short-padding flags but not the newer prompt settings, so catalog-driven propagation requires a coordinated OnnxVoice exporter/catalog release. Local bundle metadata can carry the settings without a bundle schema-version bump.
-
-For migrations, carry only verified model settings into re-exported local metadata; do not blanket-backfill defaults across legacy bundles. These optional metadata additions do not need a schema-version bump.
+Model-facing prompt settings are read from verified schema-v2 bundle metadata. PocketSynth does not infer v1 per-model settings or backfill omitted values from legacy configuration files. Explicit `false` remains distinct from omission, and replacement maps are validated and exposed as immutable mappings.
 
 The explicit convenience layer can split text to fit model limits. Its optional Phrasplit mode segments sentences first, then Pocket model-limit chunks are rendered and joined in order. `PocketRuntime.iter_chunks()` exposes model-limit chunks for applications that explicitly want chunked rendering; it does not perform sentence segmentation.
 
@@ -83,7 +79,7 @@ The explicit convenience layer can split text to fit model limits. Its optional 
 from pocketsynth.convenience import synthesize_with_runtime
 from pocketsynth import PocketRuntime
 
-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
+with PocketRuntime.from_pretrained("english_2026-10") as runtime:
     long_text = "Dr. Smith arrived early. Then he started the presentation."
     result = synthesize_with_runtime(runtime, long_text, voice="alba", sentence_split="phrasplit")
 ```
@@ -98,55 +94,19 @@ Raw `infer_tokens()` receives token IDs without their original text, so it does 
 
 ## Voices
 
-Pocket bundles and voice conditioning are separate. `prepare_voice()` accepts bundle-declared predefined names, local PCM WAV paths, `Path` objects, in-memory `(audio, sample_rate)` tuples, existing `PreparedVoice` objects, and managed `kyutai-tts-voices:<id>` references. Reference WAVs support uncompressed PCM 8-, 16-, 24-, and 32-bit mono or multichannel audio; multichannel input is downmixed and audio is resampled to the bundle rate before OnnxVoice encodes it.
+Pocket ONNX v2 supports bundle-declared native predefined voice states only. `prepare_voice()` accepts a declared name or a `PreparedVoice` created from a schema-v2 native voice state. Local PCM WAV paths, `Path` objects, in-memory `(audio, sample_rate)` tuples, Voicefolio prompt references, and legacy voice states without the v2 marker raise `RuntimeCapabilityError`. Pocket v2 has no Mimi encoder and cannot turn reference audio into conditioning.
 
-`PreparedVoice` can be reused for many requests on a compatible runtime. For a local reference, `fingerprint` identifies normalized audio and sample rate. For a managed prompt, `voice_prompt` carries typed catalog provenance, while `bundle_revision` identifies the model bundle. A managed identity keeps the catalog asset SHA-256 (`source_sha256`) separate from the normalized prepared-audio fingerprint (`prepared_sha256`).
+Prepared native voices can be reused on a compatible bundle and source revision. Voice-state assets are separate from model bundles and may require accepting upstream access terms and authenticating with Hugging Face. OnnxVoice resolves and verifies these voice states.
 
-Voicefolio owns the managed reference catalog and WAV fetching, cache integrity, offline behavior, and provenance. PocketSynth resolves managed WAVs through Voicefolio during `prepare_voice()`; metadata discovery does not fetch audio or open a model. Predefined voice states are separate assets and may require accepting upstream access terms and authenticating with Hugging Face.
+`list_voice_prompts()` and `inspect_voice_prompt()` remain metadata-only Voicefolio APIs. They do not download WAVs, install a bundle, or open a runtime. Their records are useful for catalog inspection, but passing them to `prepare_voice()` is rejected for Pocket ONNX v2. `pocketsynth voices list --dataset alba-mackenna` lists prompt metadata without implying synthesis support.
 
-The simple managed workflow uses the current catalog identity for a reference:
+`discover_bundles()` returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model. OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`.
 
-```python
-from pocketsynth import PocketRuntime
-
-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
-    voice = runtime.prepare_voice("kyutai-tts-voices:alba-mackenna/casual")
-    result = runtime.synthesize_text("Hello from a managed Kyutai voice.", voice=voice)
-    result.save_wav("example-artifacts/kyutai-casual.wav")
-```
-
-For reproducible orchestration, inspect and retain a `VoicePromptInfo` before opening the runtime. Inspection is metadata-only. Passing that record to `prepare_voice()` checks its prompt reference, catalog SHA-256, and source revision against the current catalog before Voicefolio fetches audio; a changed identity raises `VoicePromptChangedError`.
-
-```python
-from pocketsynth import PocketRuntime, inspect_voice_prompt
-
-prompt = inspect_voice_prompt("kyutai-tts-voices:alba-mackenna/casual")
-# Persist prompt.ref, prompt.sha256, and prompt.source_revision with the render plan.
-
-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
-    voice = runtime.prepare_voice(prompt)
-    assert voice.voice_prompt == prompt
-    identity = voice.identity
-    # identity['source_sha256'] is the catalog WAV hash.
-    # identity['prepared_sha256'] is the normalized audio fingerprint.
-```
-
-`list_voice_prompts()` and `inspect_voice_prompt()` return typed prompt metadata without requiring a runtime, installing a bundle, or fetching WAVs. They load Voicefolio's packaged catalog snapshot and optional custom catalogs; `catalog_path` expects `kind="voicefolio-catalog"`, and legacy Pocket prompt catalogs can be converted with `voicefolio migrate-pocket OLD.json --output NEW.json`. The voice-catalog `refresh` parameter remains source-compatible but is a no-op; catalog updates arrive with Voicefolio package releases. `discover_bundles()` similarly returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle; the DTOs validate catalog fields, and `DiscoveredBundle.metadata` is a copied read-only mapping. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model; OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`. Bundle discovery accepts explicit `offline` and `refresh` options; `runtime_identity()` only reads installed package metadata. The runtime list/inspect wrappers remain available, but standalone functions are the metadata-discovery entry points.
-
-The CLI supports metadata-only prompt listing and direct prompt inspection. Filters include `--dataset`, `--variant`, `--license`, and `--offline`:
+To inspect supported bundle and voice inputs:
 
 ```bash
-pocketsynth voices list --dataset alba-mackenna
-pocketsynth check --offline --voice kyutai-tts-voices:alba-mackenna/casual
-```
-
-Managed reference catalog and WAV cache are provided by Voicefolio; Pocket model bundles/runtime remain with OnnxVoice. The synthesize `--refresh-catalog` option applies to the Pocket model bundle catalog only.
-
-To inspect dependencies, providers, bundle metadata, and voice format:
-
-```bash
-pocketsynth check --bundle english_2026-04 --voice alba
-pocketsynth check --bundle-dir ./onnx/english_2026-04 --voice reference.wav
+pocketsynth check --bundle english_2026-10 --voice alba
+pocketsynth check --bundle-dir ./onnx/english_2026-10 --voice alba
 ```
 
 ## CLI
@@ -155,37 +115,23 @@ Managed bundle:
 
 ```bash
 pocketsynth synthesize \
-  --bundle english_2026-04 \
+  --bundle english_2026-10 \
   --voice alba \
   --output example-artifacts/hello.wav \
   "Hello from Pocket."
-```
-
-Managed Kyutai reference:
-
-```bash
-pocketsynth synthesize \
-  --bundle english_2026-04 \
-  --voice kyutai-tts-voices:alba-mackenna/casual \
-  --output example-artifacts/kyutai-casual.wav \
-  "Hello from PocketSynth."
-```
-
-After the bundle and prompt are cached, pass `--offline` to use them without network access. List available catalog prompts without downloading WAVs:
-
-```bash
-pocketsynth voices list --dataset alba-mackenna
 ```
 
 Local bundle:
 
 ```bash
 pocketsynth synthesize \
-  --bundle-dir ./onnx/english_2026-04 \
-  --voice reference.wav \
+  --bundle-dir ./onnx/english_2026-10 \
+  --voice alba \
   --output example-artifacts/hello-local.wav \
   "Hello from Pocket."
 ```
+
+Reference-audio inputs are rejected rather than silently substituted. For example, `pocketsynth check --voice reference.wav` reports that reference-audio cloning is unsupported. Voicefolio catalog browsing remains available through `pocketsynth voices list`; it does not enable reference synthesis.
 
 The `synthesize` CLI is a convenience renderer. Sentence splitting defaults to `none`, which still permits Pocket model-limit chunking. Pass `--sentence-split phrasplit` to opt into Phrasplit's lightweight regex sentence segmentation. Other inference controls include `--temperature`, `--lsd-steps`, `--max-frames`, and `--frames-after-eos`. Asset controls include `--cache-dir`, `--offline`, `--refresh-catalog`, and `--force-download` for managed bundles.
 
@@ -233,7 +179,7 @@ python examples/run_all.py --include-network
 python examples/run_all.py --include-network --offline
 ```
 
-`examples/kyutai_voice.py` uses a managed catalog reference and needs no local WAV or `POCKETSYNTH_EXAMPLE_VOICE`. Set `POCKETSYNTH_EXAMPLE_VOICE` for local reference-WAV examples and `POCKETSYNTH_EXAMPLE_BUNDLE_DIR` for local bundles. `examples/clone_all_kyutai_voices.py` discovers and renders all cataloged WAV prompts; see the examples guide for filters and dry-run usage.
+`examples/kyutai_voice.py` and `examples/clone_all_kyutai_voices.py` inspect Voicefolio metadata only. They do not download reference audio or synthesize it. Set `POCKETSYNTH_EXAMPLE_VOICE` only to a bundle-declared native predefined voice, and set `POCKETSYNTH_EXAMPLE_BUNDLE_DIR` for local bundle examples.
 
 Run project checks with:
 
@@ -244,4 +190,4 @@ python -m mypy --config-file pyproject.toml pocketsynth
 python -m compileall -q pocketsynth tests examples
 ```
 
-Real model tests are environment-gated. Set `POCKETSYNTH_TEST_BUNDLE_DIR` and `POCKETSYNTH_TEST_VOICE_WAV` to run the local integration tests. To opt into one pinned Kyutai prompt download and synthesis followed by offline cache reuse, set `POCKETSYNTH_TEST_MANAGED_PROMPT=1`; the test uses `english_2026-04` unless `POCKETSYNTH_TEST_BUNDLE` overrides it. It does not synthesize the full catalog. Managed tests may require network access and accepted upstream voice-asset terms.
+Real model tests are environment-gated and use native predefined voice states. Set `POCKETSYNTH_TEST_BUNDLE` or `POCKETSYNTH_TEST_BUNDLE_DIR` to select the verified v2 bundle. Reference-WAV synthesis tests are not part of the v2 runtime acceptance path.

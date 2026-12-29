@@ -651,9 +651,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "with paired explicit sentence-splitting policies."
         )
     )
-    parser.add_argument("--bundle", default="english_2026-04")
+    parser.add_argument("--bundle", default="english_2026-10")
     parser.add_argument("--voice", default="alba")
-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
+    parser.add_argument("--precision", choices=("int8",), default="int8")
     parser.add_argument("--targets", type=_parse_targets, default=_DEFAULT_TARGETS)
     parser.add_argument("--over-by", type=int, default=5)
     parser.add_argument("--output-dir", type=Path)
