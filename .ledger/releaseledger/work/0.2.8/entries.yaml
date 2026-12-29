@@ -1,0 +1,83 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: 0.2.8
+git_base_ref: cda5ce32d2cc38ab5da2612f1a8e59b19d79cc11
+git_base_sha: cda5ce32d2cc38ab5da2612f1a8e59b19d79cc11
+git_head_ref: 2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
+git_head_sha: 2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: internal
+    summary: ""
+    status: draft
+    source_refs:
+      - git:94ae50d47b84999a8aa66a225d7b66cb473a858e
+    paths:
+      - .github/workflows/tests.yml
+    sources:
+      - git:94ae50d47b84999a8aa66a225d7b66cb473a858e
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: added
+    summary: ""
+    status: draft
+    source_refs:
+      - git:2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
+    paths:
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - README.md
+      - docs/architecture.md
+      - examples/README.md
+      - examples/basic.py
+      - examples/basic_local.py
+      - examples/clone_all_kyutai_voices.py
+      - examples/download_and_synthesize.py
+      - examples/first_wav.py
+      - examples/first_wav_local.py
+      - examples/kyutai_voice.py
+      - examples/local_bundle.py
+      - examples/long_text.py
+      - examples/predefined_voice.py
+      - examples/quickstart.py
+      - examples/run_all.py
+      - examples/token_shape_matrix.py
+      - pocketsynth/__main__.py
+      - pocketsynth/_onnxvoice.py
+      - pocketsynth/api_contract.py
+      - pocketsynth/bundle.py
+      - pocketsynth/convenience.py
+      - pocketsynth/discovery.py
+      - pocketsynth/language.py
+      - pocketsynth/runtime.py
+      - pocketsynth/voice.py
+      - pyproject.toml
+      - tests/fakes.py
+      - tests/integration/test_first_wav_integration.py
+      - tests/integration/test_real_local_wav.py
+      - tests/integration/test_real_managed_wav.py
+      - tests/integration/test_real_predefined_voice_wav.py
+      - tests/test_bundle.py
+      - tests/test_cli.py
+      - tests/test_convenience.py
+      - tests/test_discovery.py
+      - tests/test_examples.py
+      - tests/test_onnxvoice_boundary.py
+      - tests/test_package_boundary.py
+      - tests/test_request_api_contract.py
+      - tests/test_runtime_strict.py
+      - tests/test_runtime_synthesis.py
+      - tests/test_upstream_parity.py
+      - tests/test_voice.py
+      - tests/test_voicefolio_runtime.py
+    sources:
+      - git:2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"

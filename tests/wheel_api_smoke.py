@@ -26,12 +26,12 @@ required = (
 for name in required:
     assert getattr(pocketsynth, name) is not None, name
 
-assert pocketsynth.REQUEST_API_VERSION == 1
+assert pocketsynth.REQUEST_API_VERSION == 2
 assert callable(pocketsynth.PocketRuntime.from_resolved)
 assert callable(pocketsynth.PocketRuntime.prepare_voice)
 assert callable(pocketsynth.PocketRuntime.measure_request)
 assert callable(pocketsynth.PocketRuntime.synthesize)
-assert pocketsynth.request_api_contract().version == 1
+assert pocketsynth.request_api_contract().version == 2
 assert "onnxvoice" not in sys.modules
 
 package_file = Path(pocketsynth.__file__).resolve()

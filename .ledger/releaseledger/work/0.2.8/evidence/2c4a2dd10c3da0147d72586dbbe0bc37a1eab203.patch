@@ -1,0 +1,3188 @@
+ .github/workflows/python-publish.yml               |   2 +-
+ .github/workflows/tests.yml                        |   2 +-
+ README.md                                          | 106 +++------
+ docs/architecture.md                               |  20 +-
+ examples/README.md                                 | 135 ++---------
+ examples/basic.py                                  |  15 +-
+ examples/basic_local.py                            |  13 +-
+ examples/clone_all_kyutai_voices.py                | 123 +---------
+ examples/download_and_synthesize.py                |   9 +-
+ examples/first_wav.py                              |   9 +-
+ examples/first_wav_local.py                        |   6 +-
+ examples/kyutai_voice.py                           |  50 +----
+ examples/local_bundle.py                           |   8 +-
+ examples/long_text.py                              |   2 +-
+ examples/predefined_voice.py                       |   2 +-
+ examples/quickstart.py                             |  14 +-
+ examples/run_all.py                                |  46 ++--
+ examples/token_shape_matrix.py                     |   4 +-
+ pocketsynth/__main__.py                            |  41 ++--
+ pocketsynth/_onnxvoice.py                          |  24 +-
+ pocketsynth/api_contract.py                        |   6 +-
+ pocketsynth/bundle.py                              |  39 +++-
+ pocketsynth/convenience.py                         |   4 +-
+ pocketsynth/discovery.py                           |  11 +-
+ pocketsynth/language.py                            |   9 +-
+ pocketsynth/runtime.py                             |  54 ++++-
+ pocketsynth/voice.py                               |   1 +
+ pyproject.toml                                     |   6 +-
+ tests/fakes.py                                     |   2 +-
+ tests/integration/test_first_wav_integration.py    |  34 +++
+ tests/integration/test_real_local_wav.py           |  11 +-
+ tests/integration/test_real_managed_wav.py         |  70 +-----
+ .../integration/test_real_predefined_voice_wav.py  |   2 +-
+ tests/test_bundle.py                               |  46 +++-
+ tests/test_cli.py                                  |  62 +++--
+ tests/test_convenience.py                          |   4 +-
+ tests/test_discovery.py                            |  28 +--
+ tests/test_examples.py                             | 249 ++++-----------------
+ tests/test_onnxvoice_boundary.py                   |  32 ++-
+ tests/test_package_boundary.py                     |  14 +-
+ tests/test_request_api_contract.py                 |   8 +-
+ tests/test_runtime_strict.py                       |  70 ++----
+ tests/test_runtime_synthesis.py                    |  54 ++++-
+ tests/test_upstream_parity.py                      |  35 ++-
+ tests/test_voice.py                                |  29 +--
+ tests/test_voicefolio_runtime.py                   |  81 +------
+ 46 files changed, 580 insertions(+), 1012 deletions(-)
+
+diff --git a/.github/workflows/python-publish.yml b/.github/workflows/python-publish.yml
+index ba20e8f..634712a 100644
+--- a/.github/workflows/python-publish.yml
++++ b/.github/workflows/python-publish.yml
+@@ -101,7 +101,7 @@ jobs:
+               ]
+               assert onnxvoice_requirements
+               assert all(
+-                  has_minimum([requirement], "onnxvoice", "0.2.4")
++                  has_minimum([requirement], "onnxvoice", "0.2.19")
+                   for requirement in onnxvoice_requirements
+               )
+               assert all(
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index 1753a91..49bdfa7 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -68,7 +68,7 @@ jobs:
+     runs-on: ubuntu-latest
+     strategy:
+       matrix:
+-        onnxvoice-version: ["0.2.4"]
++        onnxvoice-version: ["0.2.19"]
+     steps:
+     - uses: actions/checkout@v4
+     - name: Setup Python
+diff --git a/README.md b/README.md
+index 3843afc..6a1428e 100644
+--- a/README.md
++++ b/README.md
+@@ -5,13 +5,13 @@
+
+ # PocketSynth
+
+-PocketSynth is a Python synthesis engine for Pocket TTS ONNX bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, voice-prompt preparation, and Pocket generation controls while delegating managed reference-voice catalog/fetch/cache/provenance to Voicefolio and Pocket model bundle assets/runtime execution to OnnxVoice.
++PocketSynth is a Python synthesis engine for verified Pocket TTS ONNX v2 bundles. It owns Pocket-specific text normalization, SentencePiece tokenization, model-limit chunking, native predefined-voice preparation, and generation controls while delegating bundle assets and runtime execution to OnnxVoice. Voicefolio prompt catalogs remain available for metadata inspection only. Pocket ONNX v2 has no Mimi encoder, so reference-audio cloning is unsupported.
+
+ Document parsing, SSMD, written-to-spoken semantic preparation, logical voice binding, semantic pauses, markers, timeline composition, and final mastering are intentionally outside PocketSynth.
+
+ ## Install
+
+-Install PocketSynth with the OnnxVoice CPU runtime; Voicefolio core is included for managed reference voices:
++Install PocketSynth with the OnnxVoice CPU runtime. Voicefolio core is included for reference-prompt metadata inspection:
+
+ ```bash
+ python -m pip install 'pocketsynth[cpu]'
+@@ -19,16 +19,16 @@ python -m pip install 'pocketsynth[cpu]'
+
+ The `gpu` extra selects OnnxVoice's GPU runtime. `playback` adds `sounddevice` for `RenderedSegment.play()`.
+
+-Voicefolio owns the managed reference-voice catalog snapshot, WAV fetching, cache integrity, offline behavior, and prompt provenance; PocketSynth converts verified WAVs into Pocket conditioning. OnnxVoice remains responsible for Pocket model bundles and runtime execution. The supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.4,<0.3`; the `gpu` extra selects OnnxVoice's GPU runtime and `playback` adds `sounddevice` only for `RenderedSegment.play()`.
++Voicefolio owns the managed reference-prompt catalog snapshot, metadata lookup, cache, offline behavior, and provenance. PocketSynth does not use Voicefolio WAVs for Pocket ONNX v2 synthesis. OnnxVoice remains responsible for Pocket model bundles and runtime execution. Supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.19,<0.3`.
+
+ ## Direct engine use
+
+-Use `PocketRuntime` for a reusable local or managed bundle session. Prepare a voice once and reuse it across independent requests:
++Use `PocketRuntime` for a reusable local or managed bundle session. Prepare a native predefined voice once and reuse it across independent requests:
+
+ ```python
+ from pocketsynth import PocketRuntime, SynthesisRequest
+
+-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
++with PocketRuntime.from_pretrained("english_2026-10") as runtime:
+     request = SynthesisRequest(
+         id="line-001",
+         text="Hello from Pocket.",
+@@ -41,13 +41,13 @@ with PocketRuntime.from_pretrained("english_2026-04") as runtime:
+     result.save_wav("example-artifacts/hello.wav")
+ ```
+
+-`PocketRuntime.synthesize()` is strict and atomic. It encodes the complete request once, then either performs one inference or raises `SynthesisInputTooLongError`. It never splits text. `config=` accepts a validated `GenerationConfig`; `synthesize_text()` is a strict plain-text wrapper that prepares non-`PreparedVoice` inputs.
++`PocketRuntime.synthesize()` is strict and atomic. It encodes the complete request once, then either performs one inference or raises `SynthesisInputTooLongError`. It never splits text. `config=` accepts a validated `GenerationConfig`; `synthesize_text()` is a strict plain-text wrapper that prepares a bundle-declared native predefined voice.
+
+-`runtime.measure_request(request)` validates and encodes the complete request without preparing a voice, fetching assets, inferring, or splitting text. It returns a public `RequestMeasure` with `amount`, `maximum`, `unit` (`"tokens"`), and `fits`; an oversized measurement reports `fits=False`, while `synthesize()` still raises `SynthesisInputTooLongError` before inference. Measurement and synthesis share their request encoding path, so callers do not need to inspect `runtime.frontend` or `runtime.metadata`.
++`runtime.measure_request(request)` validates and encodes the complete request without preparing a voice, fetching assets, inferring, or splitting text. It returns a public `RequestMeasure` with `amount`, `maximum`, `unit` (`"tokens"`), and `fits`; an oversized measurement reports `fits=False`, while `synthesize()` still raises `SynthesisInputTooLongError` before inference.
+
+-`request_api_contract()` returns the versioned public capability declaration (`REQUEST_API_VERSION == 1`), including caller-owned text boundaries and the features supported by this engine. Creating the descriptor does not inspect assets or open a runtime. Import `AssetError`, `AssetDownloadError`, `AssetAccessError`, `AssetCacheError`, `CatalogUnavailableError`, `OfflineAssetError`, `SessionCreationError`, and `RuntimeCapabilityError` from `pocketsynth` for typed handling of public asset/runtime failures.
++`request_api_contract()` returns the versioned public capability declaration (`REQUEST_API_VERSION == 2`). Pocket ONNX v2 supports native predefined voices only. Reference WAVs, managed reference prompts, and legacy embedding-based voice states are explicitly unsupported. Creating the descriptor does not inspect assets or open a runtime. Import the typed public asset/runtime errors from `pocketsynth` for explicit failure handling.
+
+-`PocketRuntime.load(directory)` opens a local bundle without catalog access or network activity. `PocketRuntime.from_pretrained(bundle)` resolves and opens a managed bundle through OnnxVoice.
++`PocketRuntime.load(directory)` opens a local v2 bundle without catalog access or network activity. `PocketRuntime.from_pretrained(bundle)` resolves and opens a managed bundle through OnnxVoice.
+
+ Document-friendly splitting is available only from the explicit convenience module:
+
+@@ -57,7 +57,7 @@ from pocketsynth.convenience import synthesize_to_wav
+ synthesize_to_wav(
+     "Hello from Pocket.",
+     "example-artifacts/hello-convenience.wav",
+-    bundle="english_2026-04",
++    bundle="english_2026-10",
+     voice="alba",
+     sentence_split="phrasplit",  # opt in to sentence segmentation
+ )
+@@ -69,11 +69,7 @@ synthesize_to_wav(
+
+ Input text must already be speakable. PocketSynth does not parse documents, expand numbers or dates, or apply pronunciation directives. Strict synthesis neither segments sentences nor subdivides at the model token limit. Oversized requests fail with `SynthesisInputTooLongError`.
+
+-Model-facing prompt settings are separate from application semantic text preparation. Bundle metadata may explicitly provide `append_terminal_punctuation`, `capitalize_first_letter`, and `replace_characters`, alongside `remove_semicolons` and `pad_with_spaces_for_short_inputs`. For legacy bundles that omit a setting, metadata preserves the omission (`None`) and PocketSynth retains its pre-parity behavior for that setting. Explicit `false` is distinct from omission. Replacement maps are validated and exposed as immutable mappings; an empty map is distinct from an omitted map.
+-
+-At Pocket TTS revision `796abfa0037a4172e9334566b3cfbf6df8eec240`, the model constructor defaults terminal punctuation and first-letter capitalization to enabled. Per-model configs provide distinct replacement mappings, for example English `english_2026-04.yaml` replaces curly apostrophes, while French `french_24l.yaml` also removes quotes and brackets, replaces selected punctuation, and removes semicolons. PocketSynth does not infer these per-model values for legacy bundles. Exporters should write the intended settings explicitly. The current OnnxVoice catalog metadata path propagates the semicolon and short-padding flags but not the newer prompt settings, so catalog-driven propagation requires a coordinated OnnxVoice exporter/catalog release. Local bundle metadata can carry the settings without a bundle schema-version bump.
+-
+-For migrations, carry only verified model settings into re-exported local metadata; do not blanket-backfill defaults across legacy bundles. These optional metadata additions do not need a schema-version bump.
++Model-facing prompt settings are read from verified schema-v2 bundle metadata. PocketSynth does not infer v1 per-model settings or backfill omitted values from legacy configuration files. Explicit `false` remains distinct from omission, and replacement maps are validated and exposed as immutable mappings.
+
+ The explicit convenience layer can split text to fit model limits. Its optional Phrasplit mode segments sentences first, then Pocket model-limit chunks are rendered and joined in order. `PocketRuntime.iter_chunks()` exposes model-limit chunks for applications that explicitly want chunked rendering; it does not perform sentence segmentation.
+
+@@ -83,7 +79,7 @@ The explicit convenience layer can split text to fit model limits. Its optional
+ from pocketsynth.convenience import synthesize_with_runtime
+ from pocketsynth import PocketRuntime
+
+-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
++with PocketRuntime.from_pretrained("english_2026-10") as runtime:
+     long_text = "Dr. Smith arrived early. Then he started the presentation."
+     result = synthesize_with_runtime(runtime, long_text, voice="alba", sentence_split="phrasplit")
+ ```
+@@ -98,55 +94,19 @@ Raw `infer_tokens()` receives token IDs without their original text, so it does
+
+ ## Voices
+
+-Pocket bundles and voice conditioning are separate. `prepare_voice()` accepts bundle-declared predefined names, local PCM WAV paths, `Path` objects, in-memory `(audio, sample_rate)` tuples, existing `PreparedVoice` objects, and managed `kyutai-tts-voices:<id>` references. Reference WAVs support uncompressed PCM 8-, 16-, 24-, and 32-bit mono or multichannel audio; multichannel input is downmixed and audio is resampled to the bundle rate before OnnxVoice encodes it.
+-
+-`PreparedVoice` can be reused for many requests on a compatible runtime. For a local reference, `fingerprint` identifies normalized audio and sample rate. For a managed prompt, `voice_prompt` carries typed catalog provenance, while `bundle_revision` identifies the model bundle. A managed identity keeps the catalog asset SHA-256 (`source_sha256`) separate from the normalized prepared-audio fingerprint (`prepared_sha256`).
+-
+-Voicefolio owns the managed reference catalog and WAV fetching, cache integrity, offline behavior, and provenance. PocketSynth resolves managed WAVs through Voicefolio during `prepare_voice()`; metadata discovery does not fetch audio or open a model. Predefined voice states are separate assets and may require accepting upstream access terms and authenticating with Hugging Face.
+-
+-The simple managed workflow uses the current catalog identity for a reference:
+-
+-```python
+-from pocketsynth import PocketRuntime
+-
+-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
+-    voice = runtime.prepare_voice("kyutai-tts-voices:alba-mackenna/casual")
+-    result = runtime.synthesize_text("Hello from a managed Kyutai voice.", voice=voice)
+-    result.save_wav("example-artifacts/kyutai-casual.wav")
+-```
+-
+-For reproducible orchestration, inspect and retain a `VoicePromptInfo` before opening the runtime. Inspection is metadata-only. Passing that record to `prepare_voice()` checks its prompt reference, catalog SHA-256, and source revision against the current catalog before Voicefolio fetches audio; a changed identity raises `VoicePromptChangedError`.
+-
+-```python
+-from pocketsynth import PocketRuntime, inspect_voice_prompt
+-
+-prompt = inspect_voice_prompt("kyutai-tts-voices:alba-mackenna/casual")
+-# Persist prompt.ref, prompt.sha256, and prompt.source_revision with the render plan.
+-
+-with PocketRuntime.from_pretrained("english_2026-04") as runtime:
+-    voice = runtime.prepare_voice(prompt)
+-    assert voice.voice_prompt == prompt
+-    identity = voice.identity
+-    # identity['source_sha256'] is the catalog WAV hash.
+-    # identity['prepared_sha256'] is the normalized audio fingerprint.
+-```
+-
+-`list_voice_prompts()` and `inspect_voice_prompt()` return typed prompt metadata without requiring a runtime, installing a bundle, or fetching WAVs. They load Voicefolio's packaged catalog snapshot and optional custom catalogs; `catalog_path` expects `kind="voicefolio-catalog"`, and legacy Pocket prompt catalogs can be converted with `voicefolio migrate-pocket OLD.json --output NEW.json`. The voice-catalog `refresh` parameter remains source-compatible but is a no-op; catalog updates arrive with Voicefolio package releases. `discover_bundles()` similarly returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle; the DTOs validate catalog fields, and `DiscoveredBundle.metadata` is a copied read-only mapping. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model; OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`. Bundle discovery accepts explicit `offline` and `refresh` options; `runtime_identity()` only reads installed package metadata. The runtime list/inspect wrappers remain available, but standalone functions are the metadata-discovery entry points.
++Pocket ONNX v2 supports bundle-declared native predefined voice states only. `prepare_voice()` accepts a declared name or a `PreparedVoice` created from a schema-v2 native voice state. Local PCM WAV paths, `Path` objects, in-memory `(audio, sample_rate)` tuples, Voicefolio prompt references, and legacy voice states without the v2 marker raise `RuntimeCapabilityError`. Pocket v2 has no Mimi encoder and cannot turn reference audio into conditioning.
+
+-The CLI supports metadata-only prompt listing and direct prompt inspection. Filters include `--dataset`, `--variant`, `--license`, and `--offline`:
++Prepared native voices can be reused on a compatible bundle and source revision. Voice-state assets are separate from model bundles and may require accepting upstream access terms and authenticating with Hugging Face. OnnxVoice resolves and verifies these voice states.
+
+-```bash
+-pocketsynth voices list --dataset alba-mackenna
+-pocketsynth check --offline --voice kyutai-tts-voices:alba-mackenna/casual
+-```
++`list_voice_prompts()` and `inspect_voice_prompt()` remain metadata-only Voicefolio APIs. They do not download WAVs, install a bundle, or open a runtime. Their records are useful for catalog inspection, but passing them to `prepare_voice()` is rejected for Pocket ONNX v2. `pocketsynth voices list --dataset alba-mackenna` lists prompt metadata without implying synthesis support.
+
+-Managed reference catalog and WAV cache are provided by Voicefolio; Pocket model bundles/runtime remain with OnnxVoice. The synthesize `--refresh-catalog` option applies to the Pocket model bundle catalog only.
++`discover_bundles()` returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model. OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`.
+
+-To inspect dependencies, providers, bundle metadata, and voice format:
++To inspect supported bundle and voice inputs:
+
+ ```bash
+-pocketsynth check --bundle english_2026-04 --voice alba
+-pocketsynth check --bundle-dir ./onnx/english_2026-04 --voice reference.wav
++pocketsynth check --bundle english_2026-10 --voice alba
++pocketsynth check --bundle-dir ./onnx/english_2026-10 --voice alba
+ ```
+
+ ## CLI
+@@ -155,38 +115,24 @@ Managed bundle:
+
+ ```bash
+ pocketsynth synthesize \
+-  --bundle english_2026-04 \
++  --bundle english_2026-10 \
+   --voice alba \
+   --output example-artifacts/hello.wav \
+   "Hello from Pocket."
+ ```
+
+-Managed Kyutai reference:
+-
+-```bash
+-pocketsynth synthesize \
+-  --bundle english_2026-04 \
+-  --voice kyutai-tts-voices:alba-mackenna/casual \
+-  --output example-artifacts/kyutai-casual.wav \
+-  "Hello from PocketSynth."
+-```
+-
+-After the bundle and prompt are cached, pass `--offline` to use them without network access. List available catalog prompts without downloading WAVs:
+-
+-```bash
+-pocketsynth voices list --dataset alba-mackenna
+-```
+-
+ Local bundle:
+
+ ```bash
+ pocketsynth synthesize \
+-  --bundle-dir ./onnx/english_2026-04 \
+-  --voice reference.wav \
++  --bundle-dir ./onnx/english_2026-10 \
++  --voice alba \
+   --output example-artifacts/hello-local.wav \
+   "Hello from Pocket."
+ ```
+
++Reference-audio inputs are rejected rather than silently substituted. For example, `pocketsynth check --voice reference.wav` reports that reference-audio cloning is unsupported. Voicefolio catalog browsing remains available through `pocketsynth voices list`; it does not enable reference synthesis.
++
+ The `synthesize` CLI is a convenience renderer. Sentence splitting defaults to `none`, which still permits Pocket model-limit chunking. Pass `--sentence-split phrasplit` to opt into Phrasplit's lightweight regex sentence segmentation. Other inference controls include `--temperature`, `--lsd-steps`, `--max-frames`, and `--frames-after-eos`. Asset controls include `--cache-dir`, `--offline`, `--refresh-catalog`, and `--force-download` for managed bundles.
+
+ ## Orchestrated use
+@@ -233,7 +179,7 @@ python examples/run_all.py --include-network
+ python examples/run_all.py --include-network --offline
+ ```
+
+-`examples/kyutai_voice.py` uses a managed catalog reference and needs no local WAV or `POCKETSYNTH_EXAMPLE_VOICE`. Set `POCKETSYNTH_EXAMPLE_VOICE` for local reference-WAV examples and `POCKETSYNTH_EXAMPLE_BUNDLE_DIR` for local bundles. `examples/clone_all_kyutai_voices.py` discovers and renders all cataloged WAV prompts; see the examples guide for filters and dry-run usage.
++`examples/kyutai_voice.py` and `examples/clone_all_kyutai_voices.py` inspect Voicefolio metadata only. They do not download reference audio or synthesize it. Set `POCKETSYNTH_EXAMPLE_VOICE` only to a bundle-declared native predefined voice, and set `POCKETSYNTH_EXAMPLE_BUNDLE_DIR` for local bundle examples.
+
+ Run project checks with:
+
+@@ -244,4 +190,4 @@ python -m mypy --config-file pyproject.toml pocketsynth
+ python -m compileall -q pocketsynth tests examples
+ ```
+
+-Real model tests are environment-gated. Set `POCKETSYNTH_TEST_BUNDLE_DIR` and `POCKETSYNTH_TEST_VOICE_WAV` to run the local integration tests. To opt into one pinned Kyutai prompt download and synthesis followed by offline cache reuse, set `POCKETSYNTH_TEST_MANAGED_PROMPT=1`; the test uses `english_2026-04` unless `POCKETSYNTH_TEST_BUNDLE` overrides it. It does not synthesize the full catalog. Managed tests may require network access and accepted upstream voice-asset terms.
++Real model tests are environment-gated and use native predefined voice states. Set `POCKETSYNTH_TEST_BUNDLE` or `POCKETSYNTH_TEST_BUNDLE_DIR` to select the verified v2 bundle. Reference-WAV synthesis tests are not part of the v2 runtime acceptance path.
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 0e5dbfd..c4e967e 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -37,13 +37,13 @@ Explicit convenience path:
+ 2. **PocketSynth strict runtime** owns bundle/runtime lifecycle, request validation, Pocket-specific model text normalization, SentencePiece encoding, one-request capacity validation, concrete voice preparation, generation controls, static voice-level calibration, waveform validation, diagnostics, and `SynthesisResult` construction.
+ 3. **PocketSynth convenience module and CLI** may segment sentences and divide text at model limits, then join the rendered chunks into a `RenderedSegment`. Sentence splitting defaults to `none`; Phrasplit is opt-in. These modules are not imported by `pocketsynth` or `pocketsynth.runtime`.
+ 4. **OnnxVoice** owns Pocket ONNX bundle catalogs and bundle assets, installation/cache integrity, provider selection, ONNX sessions and graph contracts, predefined voice-state resolution, inference, decoding, native sample rates, and model runtime diagnostics.
+-5. **Voicefolio** owns managed reference-voice catalog snapshots, metadata lookup, WAV fetching, cache integrity, offline behavior, and source provenance. PocketSynth uses a verified local WAV from Voicefolio.
++5. **Voicefolio** owns managed reference-prompt catalog snapshots, metadata lookup, and source provenance. PocketSynth does not use Voicefolio audio for Pocket ONNX v2 synthesis.
+ 6. **Application composition** owns explicit silence, clips, timeline position, markers, output policy, external audio, and final mastering.
+    PocketSynth has no runtime dependency on document-planning or audio-composition layers. Those may be used by callers around either API surface.
+
+ ## Strict request and convenience rendering
+
+-`PocketRuntime.synthesize(request, voice=..., config=...)` accepts a `SynthesisRequest` and a prepared voice. It validates supported fields and compatibility before encoding the original complete text once. If the resulting token count exceeds the bundle's model capacity, it raises `SynthesisInputTooLongError`; otherwise it performs one inference and returns one `SynthesisResult`. The result has no public chunk collection. `synthesize_text()` is a strict plain-text wrapper that can prepare a supplied voice source.
++`PocketRuntime.synthesize(request, voice=..., config=...)` accepts a `SynthesisRequest` and a native predefined voice state. It validates supported fields and compatibility before encoding the original complete text once. If the resulting token count exceeds the bundle's model capacity, it raises `SynthesisInputTooLongError`; otherwise it performs one inference and returns one `SynthesisResult`. The result has no public chunk collection. `synthesize_text()` is a strict plain-text wrapper that prepares a supplied predefined voice name.
+
+ ```text
+ PocketRuntime.synthesize(SynthesisRequest(...))
+@@ -69,7 +69,7 @@ Each private chunk plan carries raw chunk text, prepared model text, and the acc
+
+ `PocketRuntime.measure_request(request)` accepts the same caller-shaped `SynthesisRequest` as strict synthesis, applies the same request/text/language/unsupported-feature validation, and encodes the complete text once. It returns `RequestMeasure(amount, maximum, unit="tokens", fits=...)`; an oversized request has `fits=False` without raising a capacity exception. Synthesis consumes the same private encoded-request helper and raises `SynthesisInputTooLongError` before inference when that measurement does not fit. Measurement does not prepare voices, download assets, perform inference, or call either model or sentence splitters.
+
+-The root package exports `RequestMeasure`, `REQUEST_API_VERSION`, `RequestApiContract`, and `request_api_contract()`. Contract version 1 declares the request/result/runtime types and public method names, caller-owned text boundaries, and explicit capability flags. Building the descriptor does not inspect files or caches, install a bundle, open a runtime, or prepare a voice. Pocket supports named, reference, and managed reference voices and voice-level configuration; it does not support linguistic tokens, pronunciation overrides, whole-request phonemes, or word timings. Typed public asset/catalog/session/runtime errors are also exported from the package root.
++The root package exports `RequestMeasure`, `REQUEST_API_VERSION`, `RequestApiContract`, and `request_api_contract()`. Contract version 2 declares request/result/runtime types, caller-owned text boundaries, and explicit capability flags. Pocket ONNX v2 supports native predefined voices only. Reference WAVs, managed reference prompts, legacy embedding states, streaming, and cancellation are unsupported. Building the descriptor does not inspect files or caches, install a bundle, open a runtime, or prepare a voice.
+
+ ## Runtime and bundle lifecycle
+
+@@ -79,21 +79,17 @@ An explicit request language is a compatibility assertion against the active bun
+
+ ## Voice conditioning
+
+-`PreparedVoice` is reusable conditioning state for a compatible bundle and source revision. Reference WAV data is validated as uncompressed PCM, downmixed to mono when multichannel, resampled to the bundle rate, and passed to OnnxVoice for Pocket conditioning; managed reference WAVs are resolved and verified by Voicefolio. Its stable identity is based on normalized accepted audio and sample rate. A predefined voice identity includes bundle ID, voice name, and source revision when available.
+-Voice-state isolation belongs to the backend boundary. OnnxVoice initializes fresh Mimi decoder state for each inference, initializes fresh Flow-LM state for embedding voices, and copies Flow-LM state arrays for reusable recurrent voice states. PocketSynth does not assume that `PreparedVoice.state` is copied; a boundary regression exercises `PocketAdapter.infer` with mocked graph sessions and checks that repeated or cross-voice calls do not mutate the source states.
++`PreparedVoice` is reusable native conditioning state for a compatible schema-v2 bundle and source revision. PocketSynth rejects local reference audio, Voicefolio prompts, and legacy embedding-based states before inference. OnnxVoice initializes fresh Mimi decoder state for each inference and preserves native predefined voice-state compatibility. PocketSynth does not assume that `PreparedVoice.state` is copied; a boundary regression exercises `PocketAdapter.infer` and checks that repeated calls do not mutate source states.
+
+ ### Metadata-only discovery and pinned managed voices
+
+-`list_voice_prompts()` and `inspect_voice_prompt(ref)` are standalone public APIs returning PocketSynth-owned `VoicePromptInfo` records populated from Voicefolio `VoiceEntry` metadata. They use the package-versioned Voicefolio catalog snapshot plus optional custom Voicefolio catalogs, accept `catalog_path`, and do not require a `PocketRuntime`, install a bundle, open an ONNX session, fetch WAVs, or perform network catalog refresh. `refresh` remains source-compatible but is a no-op for voice catalogs; custom catalogs must use `kind="voicefolio-catalog"` (legacy Pocket catalogs can be migrated with `voicefolio migrate-pocket OLD.json --output NEW.json`). Listing supports dataset/variant/license filters; progress events are emitted for fetch/cache work, not local catalog reads. `discover_bundles()` returns `DiscoveredBundle` and `DiscoveredVoice` records, accepts language and cache/catalog/offline/refresh/progress options, and does not install or open a bundle. `BundleAssetManager` remains available for advanced bundle installation and resolution; the DTO discovery functions are the stable metadata boundary.
++`list_voice_prompts()` and `inspect_voice_prompt(ref)` remain standalone public APIs returning `VoicePromptInfo` metadata from Voicefolio. They use the package-versioned catalog and optional custom catalogs, do not fetch WAVs or open a runtime, and remain metadata-only. Passing a prompt reference or record to Pocket ONNX v2 synthesis is rejected.
+
+-`VoicePromptInfo.sha256` and `source_revision` identify the catalog prompt artifact. `PocketRuntime.prepare_voice(ref)` keeps the convenient current-catalog behavior. `PocketRuntime.prepare_voice(info)` re-reads the current Voicefolio catalog entry and compares its SHA-256 and source revision before fetching audio. A changed reference raises `VoicePromptChangedError` instead of silently preparing a newer prompt. Voicefolio verifies the downloaded/cached WAV and applies offline behavior; PocketSynth keeps the WAV-to-conditioning preparation path unchanged.
++`discover_bundles()` returns `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle. Bundle discovery advertises only the verified `int8` profile and does not infer precision claims from graph artifacts. `runtime_identity(bundle=None)` reports package and bundle revisions without opening a model. OnnxVoice exposes no separate catalog revision, so PocketSynth returns `catalog_revision=None`. Supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.19,<0.3`.
+
+-A managed `PreparedVoice` exposes its typed `voice_prompt`; its `source_revision` and `bundle_revision` refer to the active Pocket bundle, not the prompt. Its `identity` has kind `managed_reference`, with `source_sha256` for the catalog WAV and `prepared_sha256` for the normalized float32 audio fingerprint after decoding, downmixing, resampling, and normalization. These hashes are deliberately distinct. Local reference and predefined voice identities keep their existing semantics.
++`runtime_identity(bundle=None)` reports PocketSynth's engine version, installed OnnxVoice runtime revision, request API version, optional catalog revision, and selected bundle revision without opening a model. OnnxVoice exposes no separate catalog revision, so PocketSynth returns `catalog_revision=None`. Supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.19,<0.3`.
+
+-`runtime_identity(bundle=None)` reports PocketSynth's `engine_version`, the installed OnnxVoice `runtime_revision`, `request_api_version`, an optional `catalog_revision`, and the selected `bundle_revision`. It reads package metadata only, is deterministic, excludes cache/absolute paths and process-specific values, and does not open a model. OnnxVoice exposes bundle revisions but no separate catalog revision, so PocketSynth returns `catalog_revision=None` rather than inventing one. Supported dependencies are `voicefolio>=0.1.1,<0.2` and `onnxvoice>=0.2.4,<0.3`.
+-
+-The basic workflow prepares the current catalog entry; the pinned workflow inspects metadata before opening a runtime and then passes that record to `prepare_voice()`. Prompt inspection and fetching are separate stages.
+-Voice-level configuration can leave audio unchanged, apply a catalog calibration, or explicitly override gain. Missing calibration is reported in metadata; PocketSynth does not invent measurements or measure loudness per request.
++A prepared native voice is reusable on a compatible schema-v2 bundle and source revision. Voice-level configuration can leave audio unchanged, apply a verified catalog calibration, or explicitly override gain. Missing calibration is reported in metadata; PocketSynth does not invent measurements or measure loudness per request.
+
+ ## Generation and results
+
+diff --git a/examples/README.md b/examples/README.md
+index ddf7fd7..70c94b7 100644
+--- a/examples/README.md
++++ b/examples/README.md
+@@ -1,6 +1,6 @@
+ # PocketSynth examples
+
+-These examples demonstrate PocketSynth as a synthesis engine. They pass already-prepared speakable text, a Pocket bundle, and a concrete voice source to `PocketRuntime` or the convenience API. They do not parse documents or create plans.
++These examples demonstrate PocketSynth with the verified Pocket ONNX v2 bundle format. Synthesis uses bundle-declared native predefined voices, currently the verified `int8` profile. The examples do not parse documents or create plans.
+
+ ## Prerequisites
+
+@@ -10,161 +10,72 @@ Install the Pocket-capable runtime:
+ python -m pip install -e '.[cpu]'
+ ```
+
+-`predefined_voice.py` uses the bundle-declared voice `alba` and does not need a reference WAV. `kyutai_voice.py` uses a managed catalog prompt and also needs no local WAV. Examples that use a local prompt accept uncompressed PCM WAV at 8, 16, 24, or 32 bits, with mono or multichannel input (multichannel audio is downmixed):
++Managed examples use `english_2026-10` and the predefined voice `alba` by default. Override `POCKETSYNTH_EXAMPLE_VOICE` only with a native voice declared by the selected bundle. Reference WAVs, `(audio, sample_rate)` tuples, Voicefolio prompts, and legacy embedding states are not supported for Pocket ONNX v2 synthesis.
+
+-```bash
+-export POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav
+-```
+-
+-Managed examples use `english_2026-04` by default. Local examples also need a bundle directory:
++Local examples also need a bundle directory:
+
+ ```bash
+-export POCKETSYNTH_EXAMPLE_BUNDLE_DIR=/path/to/onnx/english_2026-04
++export POCKETSYNTH_EXAMPLE_BUNDLE_DIR=/path/to/onnx/english_2026-10
+ ```
+
+-Unless an explicit output path or `POCKETSYNTH_EXAMPLE_OUTPUT_DIR` is supplied, every example writes WAV files under `example-artifacts/`.
++Unless an explicit output path or `POCKETSYNTH_EXAMPLE_OUTPUT_DIR` is supplied, examples write WAV files under `example-artifacts/`.
+
+-## Managed predefined voice
++## Native predefined voice
+
+ ```bash
+ python examples/predefined_voice.py
++python examples/quickstart.py
+ ```
+
+-The script writes `example-artifacts/predefined_voice_alba.wav`. The bundle's `predefined_voice_names` declares compatibility only. Voice-state assets are separate, may require accepted Hugging Face access terms and authentication, and are resolved and cached by OnnxVoice. After the bundle and voice state are cached, rerun with `POCKETSYNTH_EXAMPLE_OFFLINE=1` to avoid network access.
++The bundle's `predefined_voice_names` declares compatibility. Voice-state assets are separate, may require accepted upstream access terms and authentication, and are resolved and cached by OnnxVoice. Set `POCKETSYNTH_EXAMPLE_OFFLINE=1` to use cached assets only.
+
+-## Managed Kyutai reference voices
+-
+-`kyutai_voice.py` demonstrates the simple current-reference workflow without a manual WAV download. Add `--pin-prompt` to inspect and retain catalog metadata first, then prepare exactly that identity:
+-
+-```bash
+-python examples/kyutai_voice.py
+-python examples/kyutai_voice.py --pin-prompt \
+-  --output example-artifacts/kyutai-casual-pinned.wav
+-```
+-
+-The default prepares the current catalog identity for `kyutai-tts-voices:alba-mackenna/casual`. `--pin-prompt` calls `inspect_voice_prompt()` before opening the runtime, then passes the resulting `VoicePromptInfo` to `prepare_voice()`. Inspection reads metadata only. Pinned preparation verifies the source SHA-256 and prompt revision before Voicefolio fetches the WAV; a changed prompt raises `VoicePromptChangedError`. `PreparedVoice.voice_prompt` retains prompt provenance, while `bundle_revision` remains the model revision. The catalog WAV SHA and normalized prepared-audio fingerprint are distinct. After the bundle and prompt are cached, run either mode with `--offline` to reuse them without network access. The CLI accepts the same managed reference:
+-
+-```bash
+-pocketsynth synthesize \
+-  --bundle english_2026-04 \
+-  --voice kyutai-tts-voices:alba-mackenna/casual \
+-  --output example-artifacts/kyutai-casual.wav \
+-  "Hello from PocketSynth."
+-
+-pocketsynth synthesize --offline \
+-  --bundle english_2026-04 \
+-  --voice kyutai-tts-voices:alba-mackenna/casual \
+-  --output example-artifacts/kyutai-casual-offline.wav \
+-  "This prompt is loaded from cache."
+-```
++## Reference prompt metadata
+
+-List catalog metadata without downloading prompt WAVs:
++Voicefolio prompt metadata remains available for inspection, but Pocket ONNX v2 cannot synthesize these reference prompts. These examples do not download prompt WAVs or open a synthesis runtime:
+
+ ```bash
++python examples/kyutai_voice.py --offline
++python examples/clone_all_kyutai_voices.py --dataset alba-mackenna --offline
+ pocketsynth voices list --dataset alba-mackenna
+ ```
+
+-`clone_all_kyutai_voices.py` discovers every cataloged prompt by default, continues after per-prompt failures, and writes `manifest.csv` in the output directory:
++## Long text and token limits
+
+-```bash
+-python examples/clone_all_kyutai_voices.py \
+-  --bundle english_2026-04 \
+-  --output-dir example-artifacts/kyutai-voices
+-```
+-
+-Use `--dataset`, `--variant`, and `--limit` to select a smaller set. `--dry-run` writes the planned outputs to the manifest without opening a synthesis runtime or fetching WAVs. `--offline` uses cached catalog, bundle, and prompt assets. `--exclude-noncommercial` mechanically filters explicit license labels from the catalog; this is not legal advice.
+-
+-## Long-text synthesis
+-
+-`long_text.py` uses the bundle-declared `alba` voice and demonstrates opt-in Phrasplit sentence boundaries and `sentence_split="none"`. Sentence splitting defaults to `none`, which still applies Pocket model-limit chunking. It writes `example-artifacts/long-text.wav` and `example-artifacts/long-text-no-split.wav`.
++`long_text.py` demonstrates opt-in Phrasplit sentence boundaries and `sentence_split="none"`. Sentence splitting defaults to `none`, which still applies Pocket model-limit chunking.
+
+ ```bash
+ python examples/long_text.py
++python examples/token_shape_matrix.py --measure-only
+ ```
+
+-Managed assets are fetched by default. Set `POCKETSYNTH_EXAMPLE_OFFLINE=1` to use cached assets only.
+-
+-## Token length and semantic-shape matrix
++The token-shape diagnostic measures candidate text with the active Pocket tokenizer. It is not part of the lightweight example runner.
+
+-`token_shape_matrix.py` creates a controlled set of Pocket renders that varies semantic shape (one sentence vs multiple sentences) and real model-token count. It measures each candidate with the active Pocket tokenizer rather than estimating from characters or words.
+-
+-Default token targets are 10, 20, 30, 40, 45, 50, and the active bundle maximum plus 5. For the current English bundle, the final `>50` target resolves to 55 tokens; other bundles resolve it dynamically.
+-
+-For each text, the diagnostic renders:
+-
+-- `sentence_split="none"`
+-- `sentence_split="phrasplit"`
+-
+-The output directory contains paired WAVs, `manifest.csv`, `manifest.json`, `texts.json`, and `summary.md`. This model-backed diagnostic is intentionally not part of the lightweight default example runner.
+-
+-```bash
+-python examples/token_shape_matrix.py
+-```
+-
+-Use `--measure-only` to generate measured text and manifests without rendering, `--require-exact-targets` to fail when a requested bucket cannot be matched, or `--output-dir PATH` to choose an output location. Managed assets are fetched by default; set `POCKETSYNTH_EXAMPLE_OFFLINE=1` to use cached assets only.
+-
+-## Reference-WAV synthesis
+-
+-The managed CLI-style example uses a reference WAV:
+-
+-```bash
+-python examples/quickstart.py \
+-  --voice /path/to/reference.wav \
+-  --output example-artifacts/quickstart.wav
+-```
+-
+-The local equivalent opens a concrete bundle directory:
++## Local bundle
+
+ ```bash
+ python examples/local_bundle.py \
+-  --bundle-dir /path/to/onnx/english_2026-04 \
+-  --voice /path/to/reference.wav \
+-  --output example-artifacts/local_bundle.wav
++  --bundle-dir /path/to/onnx/english_2026-10 \
++  --voice alba
+ ```
+
+ ## Reusing a prepared voice
+
+-`basic.py` and `basic_local.py` prepare a voice once and synthesize one independent request. Applications can retain a `PreparedVoice` and reuse it for many requests on the same compatible runtime.
++`basic.py` and `basic_local.py` prepare a native voice once and reuse it for synthesis on the same compatible runtime:
+
+ ```bash
+ python examples/basic.py
+ python examples/basic_local.py
+ ```
+
+-## Managed download progress
++## Run supported synthesis examples
+
+-`download_and_synthesize.py` uses the stable PocketSynth progress callback and console renderer:
+-
+-```bash
+-python examples/download_and_synthesize.py
+-```
+-
+-## Run examples
+-
+-The runner avoids managed downloads by default. With `--include-network` and no `POCKETSYNTH_EXAMPLE_VOICE`, it can run the predefined-voice and single managed Kyutai examples while skipping scripts that need a local WAV. Listing examples does not run them.
++The runner avoids managed downloads by default. `--include-network` enables managed bundle downloads. Local examples require `POCKETSYNTH_EXAMPLE_BUNDLE_DIR`.
+
+ ```bash
+ python examples/run_all.py --list
+ python examples/run_all.py --local-only
+ python examples/run_all.py --include-network
+-python examples/run_all.py --managed-only --include-network
+ python examples/run_all.py --include-network --offline
+-python examples/run_all.py --include-network --fail-fast
+-```
+-
+-Managed execution requires `--include-network`; add `--offline` to restrict it to assets already cached by OnnxVoice. Local execution requires `POCKETSYNTH_EXAMPLE_BUNDLE_DIR`. The runner verifies generated WAV files are mono, 16-bit PCM, and contain non-silent audio.
+-
+-## Inspect a WAV
+-
+-No additional audio library is needed to inspect a generated container:
+-
+-```bash
+-python - <<'PY'
+-import wave
+-
+-with wave.open("example-artifacts/quickstart.wav", "rb") as stream:
+-    print(stream.getframerate(), stream.getnframes())
+-PY
+ ```
+
+-All scripts honor `POCKETSYNTH_EXAMPLE_OUTPUT_DIR`. Managed scripts honor `POCKETSYNTH_EXAMPLE_OFFLINE=1` where applicable.
++The runner verifies generated WAV files are mono, 16-bit PCM, and contain non-silent audio.
+diff --git a/examples/basic.py b/examples/basic.py
+index 98f92d0..10da08e 100644
+--- a/examples/basic.py
++++ b/examples/basic.py
+@@ -1,34 +1,29 @@
+-"""Render already-prepared speakable text from a managed Pocket bundle."""
++"""Render prepared speakable text from a managed Pocket bundle."""
+
+ from __future__ import annotations
+
+ import os
+-from pathlib import Path
+
+ from _output import artifact_path
+
+ from pocketsynth import PocketRuntime
+
+-BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
+-VOICE_RAW = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
++BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10")
++VOICE = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
+ TEXT = "Hello from PocketSynth. This is prepared speakable text."
+
+-if not VOICE_RAW:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE to a mono 16-bit PCM reference WAV.")
+-
+-voice_path = Path(VOICE_RAW)
+ with PocketRuntime.from_pretrained(
+     BUNDLE,
+     precision="int8",
+     offline=os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1",
+ ) as runtime:
+-    voice = runtime.prepare_voice(voice_path)
++    voice = runtime.prepare_voice(VOICE)
+     result = runtime.synthesize_text(TEXT, voice=voice)
+     wav_path = artifact_path("basic.wav")
+     result.save_wav(wav_path)
+
+ print(f"Bundle: {BUNDLE}")
+-print(f"Voice: {voice_path}")
++print(f"Voice: {VOICE}")
+ print(f"WAV path: {wav_path}")
+ print(f"Sample rate: {result.sample_rate}")
+ print(f"Duration: {result.duration_seconds:.3f}s")
+diff --git a/examples/basic_local.py b/examples/basic_local.py
+index da07fb6..f6570e5 100644
+--- a/examples/basic_local.py
++++ b/examples/basic_local.py
+@@ -1,4 +1,4 @@
+-"""Render already-prepared speakable text from a local Pocket bundle."""
++"""Render prepared speakable text from a local Pocket bundle."""
+
+ from __future__ import annotations
+
+@@ -11,23 +11,20 @@ from pocketsynth import PocketRuntime
+
+ TEXT = "Hello from PocketSynth. This is prepared speakable text."
+ bundle_dir_raw = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE_DIR")
+-voice_raw = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
++voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
+
+ if not bundle_dir_raw:
+     raise SystemExit("Set POCKETSYNTH_EXAMPLE_BUNDLE_DIR to a local Pocket ONNX bundle directory.")
+-if not voice_raw:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE to a mono 16-bit PCM reference WAV.")
+
+ bundle_dir = Path(bundle_dir_raw)
+-voice_path = Path(voice_raw)
+ with PocketRuntime.load(bundle_dir, precision="int8") as runtime:
+-    voice = runtime.prepare_voice(voice_path)
+-    result = runtime.synthesize_text(TEXT, voice=voice)
++    prepared_voice = runtime.prepare_voice(voice)
++    result = runtime.synthesize_text(TEXT, voice=prepared_voice)
+     wav_path = artifact_path("basic_local.wav")
+     result.save_wav(wav_path)
+
+ print(f"Bundle: {bundle_dir}")
+-print(f"Voice: {voice_path}")
++print(f"Voice: {voice}")
+ print(f"WAV path: {wav_path}")
+ print(f"Sample rate: {result.sample_rate}")
+ print(f"Duration: {result.duration_seconds:.3f}s")
+diff --git a/examples/clone_all_kyutai_voices.py b/examples/clone_all_kyutai_voices.py
+index 2865c4d..38c6cd7 100644
+--- a/examples/clone_all_kyutai_voices.py
++++ b/examples/clone_all_kyutai_voices.py
+@@ -1,76 +1,21 @@
+-"""Synthesize one sample for every Voicefolio-cataloged Kyutai WAV prompt."""
++"""List Voicefolio reference-prompt metadata. Pocket ONNX v2 cannot synthesize these prompts."""
+
+ from __future__ import annotations
+
+ import argparse
+-import csv
+-import re
+ from pathlib import Path
+
+-try:
+-    from _output import artifact_path
+-except ModuleNotFoundError:  # imported as examples.clone_all_kyutai_voices
+-    from examples._output import artifact_path
+-
+-from pocketsynth import PocketRuntime, list_voice_prompts
+-
+-DEFAULT_BUNDLE = "english_2026-04"
+-DEFAULT_TEXT = "Hello. This is a PocketSynth voice-cloning sample."
+-MANIFEST_FIELDS = ("ref", "source_path", "license", "variant", "output", "status", "error")
+-
+-
+-def safe_output_name(prompt_id: str) -> str:
+-    return re.sub(r"[^A-Za-z0-9_.-]+", "__", prompt_id) + ".wav"
+-
+-
+-def _is_noncommercial(license_name: str) -> bool:
+-    tokens = re.sub(r"[^a-z0-9]+", "-", license_name.casefold()).strip("-").split("-")
+-    return (
+-        "nc" in tokens
+-        or "noncommercial" in tokens
+-        or {
+-            "non",
+-            "commercial",
+-        }.issubset(tokens)
+-    )
+-
+-
+-def _nonnegative_int(value: str) -> int:
+-    limit = int(value)
+-    if limit < 0:
+-        raise argparse.ArgumentTypeError("limit must be zero or greater")
+-    return limit
+-
+-
+-def _write_manifest(output_dir: Path, rows: list[dict[str, str]]) -> None:
+-    with (output_dir / "manifest.csv").open("w", encoding="utf-8", newline="") as stream:
+-        writer = csv.DictWriter(stream, fieldnames=MANIFEST_FIELDS)
+-        writer.writeheader()
+-        writer.writerows(rows)
++from pocketsynth import list_voice_prompts
+
+
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("--bundle", default=DEFAULT_BUNDLE)
+-    parser.add_argument("--text", default=DEFAULT_TEXT)
+-    parser.add_argument(
+-        "--output-dir",
+-        type=Path,
+-        help="output directory (default: example-artifacts/kyutai-voices)",
+-    )
+     parser.add_argument("--dataset")
+     parser.add_argument("--variant")
+-    parser.add_argument("--limit", type=_nonnegative_int)
+-    parser.add_argument("--dry-run", action="store_true")
+-    parser.add_argument("--offline", action="store_true")
++    parser.add_argument("--limit", type=int)
+     parser.add_argument("--cache-dir", type=Path)
+-    parser.add_argument(
+-        "--exclude-noncommercial",
+-        action="store_true",
+-        help="filter catalog license labels mechanically; this is not legal advice",
+-    )
++    parser.add_argument("--offline", action="store_true")
+     args = parser.parse_args(argv)
+-    args.output_dir = args.output_dir or artifact_path("kyutai-voices")
+
+     prompts = list_voice_prompts(
+         cache_dir=args.cache_dir,
+@@ -78,61 +23,17 @@ def main(argv: list[str] | None = None) -> int:
+         dataset=args.dataset,
+         variant=args.variant,
+     )
+-    if args.exclude_noncommercial:
+-        prompts = tuple(prompt for prompt in prompts if not _is_noncommercial(prompt.license))
+     if args.limit is not None:
+         prompts = prompts[: args.limit]
+
+-    args.output_dir.mkdir(parents=True, exist_ok=True)
+-    rows: list[dict[str, str]] = []
+-    if args.dry_run:
+-        for prompt in prompts:
+-            destination = args.output_dir / safe_output_name(
+-                prompt.ref.removeprefix("kyutai-tts-voices:")
+-            )
+-            rows.append(
+-                {
+-                    "ref": prompt.ref,
+-                    "source_path": prompt.source_path,
+-                    "license": prompt.license,
+-                    "variant": prompt.variant,
+-                    "output": str(destination),
+-                    "status": "dry-run",
+-                    "error": "",
+-                }
+-            )
+-            print(f"DRY RUN {prompt.ref} -> {destination}")
+-    elif prompts:
+-        with PocketRuntime.from_pretrained(
+-            args.bundle, cache_dir=args.cache_dir, offline=args.offline
+-        ) as runtime:
+-            for index, prompt in enumerate(prompts, start=1):
+-                destination = args.output_dir / safe_output_name(
+-                    prompt.ref.removeprefix("kyutai-tts-voices:")
+-                )
+-                row = {
+-                    "ref": prompt.ref,
+-                    "source_path": prompt.source_path,
+-                    "license": prompt.license,
+-                    "variant": prompt.variant,
+-                    "output": str(destination),
+-                    "status": "ok",
+-                    "error": "",
+-                }
+-                try:
+-                    voice = runtime.prepare_voice(prompt.ref)
+-                    audio = runtime.synthesize_text(args.text, voice=voice)
+-                    audio.save_wav(destination)
+-                    print(f"[{index}/{len(prompts)}] {prompt.ref} -> {destination}")
+-                except Exception as exc:
+-                    row["status"] = "error"
+-                    row["error"] = f"{type(exc).__name__}: {exc}"
+-                    print(f"[{index}/{len(prompts)}] ERROR {prompt.ref}: {exc}")
+-                rows.append(row)
+-
+-    _write_manifest(args.output_dir, rows)
+-    print(f"Manifest: {args.output_dir / 'manifest.csv'}")
+-    return 1 if any(row["status"] == "error" for row in rows) else 0
++    print("REF\tDATASET\tVARIANT\tLICENSE\tSOURCE_PATH")
++    for prompt in prompts:
++        print(
++            f"{prompt.ref}\t{prompt.dataset}\t{prompt.variant}\t"
++            f"{prompt.license}\t{prompt.source_path}"
++        )
++    print("No audio rendered. Reference-audio synthesis is unsupported by Pocket ONNX v2.")
++    return 0
+
+
+ if __name__ == "__main__":
+diff --git a/examples/download_and_synthesize.py b/examples/download_and_synthesize.py
+index 08167ec..9d474d4 100644
+--- a/examples/download_and_synthesize.py
++++ b/examples/download_and_synthesize.py
+@@ -1,4 +1,4 @@
+-"""Managed Pocket bundle download with progress and first audio output."""
++"""Download a managed Pocket bundle and render with a native predefined voice."""
+
+ from __future__ import annotations
+
+@@ -9,15 +9,12 @@ from _output import artifact_path
+ from pocketsynth import ConsoleAssetProgress
+ from pocketsynth.convenience import synthesize_to_wav
+
+-voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
+-if not voice:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav")
+-
++voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
+ output = artifact_path("download_and_synthesize.wav")
+ synthesize_to_wav(
+     "Hello from a managed Pocket bundle.",
+     output,
+-    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04"),
++    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10"),
+     voice=voice,
+     precision="int8",
+     progress=ConsoleAssetProgress(),
+diff --git a/examples/first_wav.py b/examples/first_wav.py
+index 80a0e9d..81c7217 100644
+--- a/examples/first_wav.py
++++ b/examples/first_wav.py
+@@ -1,4 +1,4 @@
+-"""Smallest managed Pocket bundle -> WAV example."""
++"""Smallest managed Pocket bundle-to-WAV example."""
+
+ from __future__ import annotations
+
+@@ -8,15 +8,12 @@ from _output import artifact_path
+
+ from pocketsynth.convenience import synthesize_to_wav
+
+-voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
+-if not voice:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav")
+-
++voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
+ output = artifact_path("first_wav.wav")
+ synthesize_to_wav(
+     "Hello from PocketSynth.",
+     output,
+-    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04"),
++    bundle=os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10"),
+     voice=voice,
+     precision="int8",
+     offline=os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1",
+diff --git a/examples/first_wav_local.py b/examples/first_wav_local.py
+index 4e3ecb7..a820426 100644
+--- a/examples/first_wav_local.py
++++ b/examples/first_wav_local.py
+@@ -10,11 +10,9 @@ from _output import artifact_path
+ from pocketsynth import PocketRuntime
+
+ bundle_raw = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE_DIR")
+-voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
++voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba")
+ if not bundle_raw:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_BUNDLE_DIR=/path/to/pocket-bundle")
+-if not voice:
+-    raise SystemExit("Set POCKETSYNTH_EXAMPLE_VOICE=/path/to/reference.wav")
++    raise SystemExit("Set POCKETSYNTH_EXAMPLE_BUNDLE_DIR to a local Pocket bundle directory.")
+
+ output = artifact_path("first_wav_local.wav")
+ with PocketRuntime.load(Path(bundle_raw), precision="int8") as runtime:
+diff --git a/examples/kyutai_voice.py b/examples/kyutai_voice.py
+index a8e3a47..12c22a1 100644
+--- a/examples/kyutai_voice.py
++++ b/examples/kyutai_voice.py
+@@ -1,57 +1,27 @@
+-"""Synthesize with a Voicefolio-cataloged Kyutai reference prompt, without manual downloading."""
++"""Inspect Voicefolio reference-prompt metadata without synthesizing it."""
+
+ from __future__ import annotations
+
+ import argparse
+-import os
+ from pathlib import Path
+
+-try:
+-    from _output import artifact_path
+-except ModuleNotFoundError:  # imported as examples.kyutai_voice
+-    from examples._output import artifact_path
+-from pocketsynth import PocketRuntime, inspect_voice_prompt
++from pocketsynth import inspect_voice_prompt
+
+-DEFAULT_BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
+ DEFAULT_REF = "kyutai-tts-voices:alba-mackenna/casual"
+-TEXT = "Hello, this voice was cloned from a managed Kyutai reference recording."
+
+
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("--bundle", default=DEFAULT_BUNDLE)
+-    parser.add_argument(
+-        "--voice", default=DEFAULT_REF, help=f"managed reference (default: {DEFAULT_REF})"
+-    )
+-    parser.add_argument(
+-        "--pin-prompt",
+-        action="store_true",
+-        help="inspect current catalog metadata and pin its identity before fetching audio",
+-    )
+-    parser.add_argument("--text", default=TEXT)
+-    parser.add_argument("--output", type=Path)
++    parser.add_argument("--voice", default=DEFAULT_REF, help="Voicefolio prompt reference")
+     parser.add_argument("--cache-dir", type=Path)
+-    parser.add_argument(
+-        "--offline",
+-        action="store_true",
+-        default=os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1",
+-        help="use cached bundle and reference assets only",
+-    )
++    parser.add_argument("--offline", action="store_true")
+     args = parser.parse_args(argv)
+-    output = args.output or artifact_path("kyutai_casual.wav")
+-    voice_source = args.voice
+-    if args.pin_prompt:
+-        voice_source = inspect_voice_prompt(
+-            args.voice, cache_dir=args.cache_dir, offline=args.offline
+-        )
+-
+-    with PocketRuntime.from_pretrained(
+-        args.bundle, cache_dir=args.cache_dir, offline=args.offline
+-    ) as runtime:
+-        voice = runtime.prepare_voice(voice_source)
+-        audio = runtime.synthesize_text(args.text, voice=voice)
+-        audio.save_wav(output)
+-    print(f"WAV: {output}")
++
++    prompt = inspect_voice_prompt(args.voice, cache_dir=args.cache_dir, offline=args.offline)
++    print(f"Prompt metadata: {prompt.ref}")
++    print(f"Source: {prompt.source_repository}@{prompt.source_revision}:{prompt.source_path}")
++    print(f"License: {prompt.license}")
++    print("Pocket ONNX v2 does not support reference-audio synthesis.")
+     return 0
+
+
+diff --git a/examples/local_bundle.py b/examples/local_bundle.py
+index 948aeb9..4552df2 100644
+--- a/examples/local_bundle.py
++++ b/examples/local_bundle.py
+@@ -1,4 +1,4 @@
+-"""Minimal local Pocket bundle text-to-WAV example."""
++"""Synthesize from a local Pocket bundle with a native predefined voice."""
+
+ from __future__ import annotations
+
+@@ -11,11 +11,11 @@ from pocketsynth import PocketRuntime
+
+
+ def main(argv: list[str] | None = None) -> int:
+-    parser = argparse.ArgumentParser(description="Synthesize from a local Pocket bundle")
++    parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--bundle-dir", type=Path, required=True)
+-    parser.add_argument("--voice", required=True, help="predefined voice name or mono PCM16 WAV")
++    parser.add_argument("--voice", default="alba", help="bundle-declared native predefined voice")
+     parser.add_argument("--output", type=Path)
+-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
++    parser.add_argument("--precision", choices=("int8",), default="int8")
+     parser.add_argument("text", nargs="?", default="Hello from Pocket.")
+     args = parser.parse_args(argv)
+     output = args.output or artifact_path("local_bundle.wav")
+diff --git a/examples/long_text.py b/examples/long_text.py
+index ef270a8..12636d0 100644
+--- a/examples/long_text.py
++++ b/examples/long_text.py
+@@ -16,7 +16,7 @@ TEXT = (
+     "Dr. Smith arrived early. He reviewed the notes carefully. "
+     "Then he started the presentation. The audience listened closely."
+ )
+-BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
++BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10")
+ OFFLINE = os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1"
+
+
+diff --git a/examples/predefined_voice.py b/examples/predefined_voice.py
+index 7b2b040..e11e441 100644
+--- a/examples/predefined_voice.py
++++ b/examples/predefined_voice.py
+@@ -8,7 +8,7 @@ from _output import artifact_path
+
+ from pocketsynth import PocketRuntime
+
+-BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04")
++BUNDLE = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10")
+ OFFLINE = os.environ.get("POCKETSYNTH_EXAMPLE_OFFLINE") == "1"
+
+
+diff --git a/examples/quickstart.py b/examples/quickstart.py
+index de68a6b..cf82581 100644
+--- a/examples/quickstart.py
++++ b/examples/quickstart.py
+@@ -1,4 +1,4 @@
+-"""Minimal managed PocketSynth text-to-WAV example."""
++"""Synthesize one PocketSynth WAV with a native predefined voice."""
+
+ from __future__ import annotations
+
+@@ -11,13 +11,13 @@ from pocketsynth.convenience import synthesize_to_wav
+
+
+ def main(argv: list[str] | None = None) -> int:
+-    parser = argparse.ArgumentParser(description="Synthesize one PocketSynth WAV")
+-    parser.add_argument("--voice", type=Path, required=True, help="mono 16-bit PCM reference WAV")
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--voice", default="alba", help="bundle-declared native predefined voice")
+     parser.add_argument(
+         "--output", type=Path, help="output WAV path (default: example-artifacts/quickstart.wav)"
+     )
+-    parser.add_argument("--bundle", default="english_2026-04")
+-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
++    parser.add_argument("--bundle", default="english_2026-10")
++    parser.add_argument("--precision", choices=("int8",), default="int8")
+     parser.add_argument("--cache-dir", type=Path)
+     parser.add_argument("--offline", action="store_true")
+     parser.add_argument("--refresh-catalog", action="store_true")
+@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
+     args = parser.parse_args(argv)
+     output = args.output or artifact_path("quickstart.wav")
+
+-    output = synthesize_to_wav(
++    result_path = synthesize_to_wav(
+         args.text,
+         output,
+         bundle=args.bundle,
+@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
+         refresh_catalog=args.refresh_catalog,
+         force_download=args.force_download,
+     )
+-    print(f"Wrote {output.resolve()}")
++    print(f"Wrote {result_path.resolve()}")
+     return 0
+
+
+diff --git a/examples/run_all.py b/examples/run_all.py
+index 9755444..17edf88 100644
+--- a/examples/run_all.py
++++ b/examples/run_all.py
+@@ -1,4 +1,4 @@
+-"""Run selected PocketSynth examples without surprising network downloads."""
++"""Run supported PocketSynth synthesis examples without surprising downloads."""
+
+ from __future__ import annotations
+
+@@ -16,7 +16,6 @@ _ARTIFACT_DIR = _PROJECT_ROOT / "example-artifacts"
+
+ EXAMPLES = (
+     ("predefined_voice.py", "managed"),
+-    ("kyutai_voice.py", "managed"),
+     ("quickstart.py", "managed"),
+     ("local_bundle.py", "local"),
+     ("basic.py", "managed"),
+@@ -45,13 +44,10 @@ def _validate_wav(path: Path) -> None:
+
+
+ def _run_example(name: str, *, env: dict[str, str]) -> Path:
+-    script = _EXAMPLES_DIR / name
+-    output_dir = _ARTIFACT_DIR / f"examples__{name.replace('.py', '')}"
++    output_dir = _ARTIFACT_DIR / f"examples__{name.removesuffix('.py')}"
+     output_dir.mkdir(parents=True, exist_ok=True)
+-    command = [sys.executable, str(script)]
+-    if name == "kyutai_voice.py":
+-        command.extend(["--output", str(output_dir / "kyutai_casual.wav")])
+-    elif name == "quickstart.py":
++    command = [sys.executable, str(_EXAMPLES_DIR / name)]
++    if name == "quickstart.py":
+         command.extend(
+             [
+                 "--voice",
+@@ -87,7 +83,7 @@ def _run_example(name: str, *, env: dict[str, str]) -> Path:
+
+
+ def main(argv: list[str] | None = None) -> int:
+-    parser = argparse.ArgumentParser(description="Run PocketSynth examples")
++    parser = argparse.ArgumentParser(description="Run supported PocketSynth examples")
+     mode = parser.add_mutually_exclusive_group()
+     mode.add_argument("--managed-only", action="store_true", help="Run managed examples only")
+     mode.add_argument("--local-only", action="store_true", help="Run local examples only")
+@@ -103,7 +99,6 @@ def main(argv: list[str] | None = None) -> int:
+         return 0
+
+     bundle_dir = os.environ.get("POCKETSYNTH_EXAMPLE_BUNDLE_DIR")
+-    voice = os.environ.get("POCKETSYNTH_EXAMPLE_VOICE")
+     include_managed = args.managed_only or args.include_network
+     include_local = not args.managed_only
+     if args.local_only:
+@@ -111,8 +106,7 @@ def main(argv: list[str] | None = None) -> int:
+         include_managed = False
+
+     runnable: list[tuple[str, str]] = []
+-    for example in EXAMPLES:
+-        name, kind = example
++    for name, kind in EXAMPLES:
+         if kind == "local":
+             if not include_local or not bundle_dir:
+                 reason = (
+@@ -125,32 +119,20 @@ def main(argv: list[str] | None = None) -> int:
+         elif not include_managed:
+             print(f"SKIP {name} (managed downloads disabled; use --include-network)")
+             continue
+-        runnable.append(example)
+-
+-    if runnable and not voice:
+-        standalone = [
+-            example
+-            for example in runnable
+-            if example[0] in {"predefined_voice.py", "kyutai_voice.py"}
+-        ]
+-        if standalone:
+-            for name, _kind in runnable:
+-                if (name, _kind) not in standalone:
+-                    print(f"SKIP {name} (POCKETSYNTH_EXAMPLE_VOICE not set)")
+-            runnable = standalone
+-        else:
+-            print("ERROR: Set POCKETSYNTH_EXAMPLE_VOICE to a supported PCM WAV reference prompt.")
+-            return 1
++        runnable.append((name, kind))
++
+     if not runnable:
+         print("No examples to run. Configure a local bundle or pass --include-network.")
+         return 0
+
+-    env = {"POCKETSYNTH_EXAMPLE_VOICE": voice or ""}
++    env = {
++        "POCKETSYNTH_EXAMPLE_VOICE": os.environ.get("POCKETSYNTH_EXAMPLE_VOICE", "alba"),
++        "POCKETSYNTH_EXAMPLE_BUNDLE": os.environ.get(
++            "POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-10"
++        ),
++    }
+     if bundle_dir:
+         env["POCKETSYNTH_EXAMPLE_BUNDLE_DIR"] = bundle_dir
+-    env["POCKETSYNTH_EXAMPLE_BUNDLE"] = os.environ.get(
+-        "POCKETSYNTH_EXAMPLE_BUNDLE", "english_2026-04"
+-    )
+     if args.offline:
+         env["POCKETSYNTH_EXAMPLE_OFFLINE"] = "1"
+
+diff --git a/examples/token_shape_matrix.py b/examples/token_shape_matrix.py
+index b17512d..f6d0d36 100644
+--- a/examples/token_shape_matrix.py
++++ b/examples/token_shape_matrix.py
+@@ -651,9 +651,9 @@ def _build_parser() -> argparse.ArgumentParser:
+             "with paired explicit sentence-splitting policies."
+         )
+     )
+-    parser.add_argument("--bundle", default="english_2026-04")
++    parser.add_argument("--bundle", default="english_2026-10")
+     parser.add_argument("--voice", default="alba")
+-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
++    parser.add_argument("--precision", choices=("int8",), default="int8")
+     parser.add_argument("--targets", type=_parse_targets, default=_DEFAULT_TARGETS)
+     parser.add_argument("--over-by", type=int, default=5)
+     parser.add_argument("--output-dir", type=Path)
+diff --git a/pocketsynth/__main__.py b/pocketsynth/__main__.py
+index 4bb9c57..34c9632 100644
+--- a/pocketsynth/__main__.py
++++ b/pocketsynth/__main__.py
+@@ -10,14 +10,13 @@ from . import (
+     PocketRuntime,
+     __version__,
+     discover_bundles,
+-    inspect_voice_prompt,
+     list_voice_prompts,
+ )
+ from .bundle import BundlePaths
+ from .config import GenerationConfig
+ from .convenience import synthesize_with_runtime
+ from .errors import PocketSynthError
+-from .voice import _looks_like_path_string, _read_pcm_wav
++from .voice import _looks_like_path_string
+
+
+ def _providers(values: list[str] | None) -> str | list[str] | None:
+@@ -27,7 +26,7 @@ def _providers(values: list[str] | None) -> str | list[str] | None:
+
+
+ def _add_runtime_options(parser: argparse.ArgumentParser) -> None:
+-    parser.add_argument("--precision", choices=("int8", "fp32"), default="int8")
++    parser.add_argument("--precision", choices=("int8",), default="int8")
+     parser.add_argument("--temperature", type=float, default=None)
+     parser.add_argument("--lsd-steps", type=int, default=1)
+     parser.add_argument("--max-frames", type=int)
+@@ -104,20 +103,21 @@ def _voices_list(args: argparse.Namespace) -> int:
+
+ def _check(args: argparse.Namespace) -> int:
+     failures = 0
+-    print("Managed reference voice catalog and WAV cache: Voicefolio")
++    print("Pocket ONNX v2: reference-audio voice cloning is unsupported")
++    print("Voice prompt metadata catalog: Voicefolio")
+     print("Pocket model bundle/runtime: OnnxVoice")
+     try:
+         voicefolio = import_module("voicefolio")
+         print(f"Voicefolio: {voicefolio.__version__}")
+     except Exception as exc:
+-        print(f"FAIL Voicefolio import: {exc}")
++        print(f"Voicefolio: unavailable ({exc})")
+         failures += 1
+     onnxvoice: Any = None
+     try:
+         onnxvoice = import_module("onnxvoice")
+         print(f"OnnxVoice: {onnxvoice.__version__}")
+     except Exception as exc:
+-        print(f"FAIL OnnxVoice import: {exc}")
++        print(f"OnnxVoice: unavailable ({exc})")
+         failures += 1
+
+     available: tuple[str, ...] = ()
+@@ -126,7 +126,7 @@ def _check(args: argparse.Namespace) -> int:
+             available = tuple(onnxvoice.available_providers())
+             print(f"ORT providers: {', '.join(available)}")
+         except Exception as exc:
+-            print(f"FAIL ORT provider discovery: {exc}")
++            print(f"ORT providers: unavailable ({exc})")
+             failures += 1
+
+     providers = _providers(args.providers)
+@@ -167,24 +167,11 @@ def _check(args: argparse.Namespace) -> int:
+         print("Bundle: not checked (pass --bundle or --bundle-dir)")
+
+     if args.voice:
+-        if args.voice.startswith("kyutai-tts-voices:"):
+-            try:
+-                prompt = inspect_voice_prompt(
+-                    args.voice, cache_dir=args.cache_dir, offline=args.offline
+-                )
+-                print(f"Managed voice prompt: OK ({prompt.ref})")
+-            except Exception as exc:
+-                print(f"FAIL managed voice prompt {args.voice!r}: {exc}")
+-                failures += 1
++        if args.voice.startswith("kyutai-tts-voices:") or _looks_like_path_string(args.voice):
++            print("FAIL reference-audio voice cloning is unsupported by Pocket ONNX v2")
++            failures += 1
+         elif available_voices is not None and args.voice in available_voices:
+             print(f"Predefined voice: OK ({args.voice})")
+-        elif _looks_like_path_string(args.voice):
+-            try:
+-                _, sample_rate = _read_pcm_wav(args.voice)
+-                print(f"Voice WAV: OK (sample rate {sample_rate} Hz)")
+-            except Exception as exc:
+-                print(f"FAIL voice WAV: {exc}")
+-                failures += 1
+         elif available_voices is not None:
+             names = ", ".join(available_voices) or "none"
+             print(
+@@ -192,8 +179,6 @@ def _check(args: argparse.Namespace) -> int:
+                 f"available voices: {names}"
+             )
+             failures += 1
+-        elif args.bundle or args.bundle_dir:
+-            print("Voice: not checked (bundle metadata unavailable)")
+         else:
+             print(
+                 "Voice: not checked (pass --bundle or --bundle-dir to validate a predefined name)"
+@@ -227,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
+     synth.add_argument(
+         "--voice",
+         required=True,
+-        help="bundle-declared voice name, kyutai-tts-voices:<id>, or local WAV path",
++        help="bundle-declared native predefined voice name",
+     )
+     synth.add_argument("--output", type=Path, required=True)
+     synth.add_argument("--cache-dir", type=Path)
+@@ -244,8 +229,8 @@ def main(argv: list[str] | None = None) -> int:
+     check_source = check.add_mutually_exclusive_group()
+     check_source.add_argument("--bundle")
+     check_source.add_argument("--bundle-dir", type=Path)
+-    check.add_argument("--voice", help="predefined name, kyutai-tts-voices:<id>, or local WAV path")
+-    check.add_argument("--precision", choices=("int8", "fp32"), default="int8")
++    check.add_argument("--voice", help="bundle-declared native predefined voice name")
++    check.add_argument("--precision", choices=("int8",), default="int8")
+     check.add_argument("--cache-dir", type=Path)
+     check.add_argument("--offline", action="store_true")
+     check.add_argument("--provider", action="append", dest="providers")
+diff --git a/pocketsynth/_onnxvoice.py b/pocketsynth/_onnxvoice.py
+index 5e13180..987f2db 100644
+--- a/pocketsynth/_onnxvoice.py
++++ b/pocketsynth/_onnxvoice.py
+@@ -22,7 +22,15 @@ from .errors import (
+     UnsupportedBundleError,
+ )
+
+-_ONNXVOICE_MINIMUM_VERSION = "0.2.4"
++_ONNXVOICE_MINIMUM_VERSION = "0.2.19"
++_POCKET_BUNDLE_ID_MIGRATIONS = {
++    "english_2026-04": "english_2026-10",
++    "french_24l": "french",
++    "german_24l": "german",
++    "italian_24l": "italian",
++    "portuguese_24l": "portuguese",
++    "spanish_24l": "spanish",
++}
+
+
+ @dataclass(frozen=True, slots=True)
+@@ -52,12 +60,14 @@ def normalize_pocket_ref(ref: str) -> str:
+     if not isinstance(ref, str) or not ref.strip():
+         raise BundleNotFoundError("Pocket bundle reference must not be empty")
+     value = ref.strip()
+-    if ":" not in value:
+-        return f"pocket:{value}"
+-    system, item_id = value.split(":", 1)
+-    if system.casefold() != "pocket" or not item_id:
+-        raise BundleNotFoundError(f"Not a Pocket bundle reference: {ref!r}")
+-    return f"pocket:{item_id}"
++    if ":" in value:
++        system, item_id = value.split(":", 1)
++        if system.casefold() != "pocket" or not item_id:
++            raise BundleNotFoundError(f"Not a Pocket bundle reference: {ref!r}")
++    else:
++        item_id = value
++    migrated_id = _POCKET_BUNDLE_ID_MIGRATIONS.get(item_id, item_id)
++    return f"pocket:{migrated_id}"
+
+
+ def normalize_provider_request(
+diff --git a/pocketsynth/api_contract.py b/pocketsynth/api_contract.py
+index 5d96f1c..1383129 100644
+--- a/pocketsynth/api_contract.py
++++ b/pocketsynth/api_contract.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ from dataclasses import dataclass
+ from typing import Any
+
+-REQUEST_API_VERSION = 1
++REQUEST_API_VERSION = 2
+
+
+ @dataclass(frozen=True, slots=True)
+@@ -49,8 +49,8 @@ def request_api_contract() -> RequestApiContract:
+         supports_pronunciation_overrides=False,
+         supports_whole_request_phonemes=False,
+         supports_named_voices=True,
+-        supports_reference_voice=True,
+-        supports_managed_reference_voice=True,
++        supports_reference_voice=False,
++        supports_managed_reference_voice=False,
+         supports_word_timings=False,
+         supports_voice_level=True,
+         supports_request_measurement=True,
+diff --git a/pocketsynth/bundle.py b/pocketsynth/bundle.py
+index 89990a2..de4f0eb 100644
+--- a/pocketsynth/bundle.py
++++ b/pocketsynth/bundle.py
+@@ -11,7 +11,13 @@ from typing import Any, Literal
+
+ from .errors import BundleNotFoundError, UnsupportedBundleError
+
+-Precision = Literal["int8", "fp32"]
++Precision = Literal["int8"]
++
++
++def _validate_precision(value: object) -> Precision:
++    if value != "int8":
++        raise UnsupportedBundleError("Pocket ONNX v2 supports only the 'int8' profile")
++    return "int8"
+
+
+ def _validated_default_temperature(value: object, *, source: str) -> float | None:
+@@ -103,11 +109,14 @@ class BundleMetadata:
+         missing = sorted(required - set(raw))
+         if missing:
+             raise UnsupportedBundleError(f"Pocket bundle metadata is missing: {', '.join(missing)}")
++        schema_version = raw["schema_version"]
++        if not isinstance(schema_version, int) or isinstance(schema_version, bool):
++            raise UnsupportedBundleError(f"{source} schema_version must be an integer")
+         return cls(
+             path=source.resolve(),
+             bundle_name=str(raw["bundle_name"]),
+             language=str(raw["language"]),
+-            schema_version=int(raw["schema_version"]),
++            schema_version=schema_version,
+             sample_rate=int(raw["sample_rate"]),
+             samples_per_frame=int(raw["samples_per_frame"]),
+             max_token_per_chunk=int(raw["max_token_per_chunk"]),
+@@ -156,16 +165,25 @@ class BundlePaths:
+     flow_lm_main: Path
+     flow_lm_flow: Path
+     mimi_decoder: Path
+-    mimi_encoder: Path
++    mimi_encoder: Path | None
+     text_conditioner: Path
+     precision: Precision
+
+     @classmethod
+     def from_directory(cls, directory: str | Path, *, precision: Precision = "int8") -> BundlePaths:
++        precision = _validate_precision(precision)
+         root = Path(directory).expanduser().resolve()
+         metadata = BundleMetadata.load(root / "bundle.json")
+-        if precision not in {"int8", "fp32"}:
+-            raise ValueError("precision must be 'int8' or 'fp32'")
++        if metadata.schema_version != 2:
++            raise UnsupportedBundleError(
++                f"Pocket ONNX v2 requires bundle schema_version 2; found {metadata.schema_version}"
++            )
++        if metadata.raw and metadata.raw.get("supports_voice_cloning") is True:
++            raise UnsupportedBundleError("Pocket ONNX v2 cannot load a reference-cloning bundle")
++        if any((root / name).exists() for name in ("mimi_encoder.onnx", "mimi_encoder_int8.onnx")):
++            raise UnsupportedBundleError(
++                "Pocket ONNX v2 bundle must not include Mimi encoder artifacts"
++            )
+
+         def required(name: str) -> Path:
+             path = root / name
+@@ -173,17 +191,15 @@ class BundlePaths:
+                 raise BundleNotFoundError(f"Missing Pocket bundle artifact: {path}")
+             return path
+
+-        suffix = "_int8.onnx" if precision == "int8" else ".onnx"
+-        # Match the current upstream Python runtime profile: encoder and text conditioner stay FP32.
+         return cls(
+             root=root,
+             metadata=metadata,
+             tokenizer=required(metadata.tokenizer_file),
+             bos_conditioning=required(metadata.bos_before_voice_file),
+-            flow_lm_main=required(f"flow_lm_main{suffix}"),
+-            flow_lm_flow=required(f"flow_lm_flow{suffix}"),
+-            mimi_decoder=required(f"mimi_decoder{suffix}"),
+-            mimi_encoder=required("mimi_encoder.onnx"),
++            flow_lm_main=required("flow_lm_main_int8.onnx"),
++            flow_lm_flow=required("flow_lm_flow.onnx"),
++            mimi_decoder=required("mimi_decoder.onnx"),
++            mimi_encoder=None,
+             text_conditioner=required("text_conditioner.onnx"),
+             precision=precision,
+         )
+@@ -195,6 +211,5 @@ class BundlePaths:
+             "flow_lm_main": self.flow_lm_main,
+             "flow_lm_flow": self.flow_lm_flow,
+             "mimi_decoder": self.mimi_decoder,
+-            "mimi_encoder": self.mimi_encoder,
+             "text_conditioner": self.text_conditioner,
+         }
+diff --git a/pocketsynth/convenience.py b/pocketsynth/convenience.py
+index d6a39c9..abe8672 100644
+--- a/pocketsynth/convenience.py
++++ b/pocketsynth/convenience.py
+@@ -101,7 +101,7 @@ def synthesize(
+     *,
+     bundle: str,
+     voice: Any,
+-    precision: Literal["int8", "fp32"] = "int8",
++    precision: Literal["int8"] = "int8",
+     language: str | None = None,
+     sentence_split: SentenceSplitMode = "none",
+     temperature: float | None = None,
+@@ -157,7 +157,7 @@ def synthesize_to_wav(
+     *,
+     bundle: str,
+     voice: Any,
+-    precision: Literal["int8", "fp32"] = "int8",
++    precision: Literal["int8"] = "int8",
+     language: str | None = None,
+     sentence_split: SentenceSplitMode = "none",
+     temperature: float | None = None,
+diff --git a/pocketsynth/discovery.py b/pocketsynth/discovery.py
+index ea36d30..7ee6627 100644
+--- a/pocketsynth/discovery.py
++++ b/pocketsynth/discovery.py
+@@ -117,16 +117,7 @@ def _voice_details(metadata: Mapping[str, Any]) -> tuple[DiscoveredVoice, ...]:
+ def _from_catalog_item(item: Any) -> DiscoveredBundle:
+     metadata = dict(item.metadata or {})
+     profiles = metadata.get("profiles")
+-    precisions = (
+-        {quality for quality in profiles if isinstance(quality, str)}
+-        if isinstance(profiles, Mapping)
+-        else set()
+-    )
+-    precisions.update(
+-        quality
+-        for artifact in item.artifacts
+-        if isinstance((quality := artifact.quality), str) and quality
+-    )
++    precisions = {"int8"} if isinstance(profiles, Mapping) and "int8" in profiles else set()
+     raw_voices = metadata.get("predefined_voice_names")
+     if isinstance(raw_voices, Sequence) and not isinstance(raw_voices, (str, bytes)):
+         predefined_voices = tuple(name for name in raw_voices if isinstance(name, str))
+diff --git a/pocketsynth/language.py b/pocketsynth/language.py
+index 5f52e37..18b9c0e 100644
+--- a/pocketsynth/language.py
++++ b/pocketsynth/language.py
+@@ -3,24 +3,21 @@ from __future__ import annotations
+ from .bundle import BundleMetadata
+
+ _LANGUAGE_MAP = {
+-    "english_2026-04": "en",
++    "english_2026-10": "en",
+     "english": "en",
+     "en": "en",
+-    "french_24l": "fr",
+     "french": "fr",
+     "fr": "fr",
+     "german": "de",
+-    "german_24l": "de",
+     "de": "de",
+     "italian": "it",
+-    "italian_24l": "it",
+     "it": "it",
+     "portuguese": "pt",
+-    "portuguese_24l": "pt",
+     "pt": "pt",
+     "spanish": "es",
+-    "spanish_24l": "es",
+     "es": "es",
++    "dutch": "nl",
++    "nl": "nl",
+ }
+
+
+diff --git a/pocketsynth/runtime.py b/pocketsynth/runtime.py
+index db7d3c1..6b96733 100644
+--- a/pocketsynth/runtime.py
++++ b/pocketsynth/runtime.py
+@@ -23,6 +23,7 @@ from .bundle import (
+     BundleMetadata,
+     BundlePaths,
+     Precision,
++    _validate_precision,
+     _validated_default_temperature,
+ )
+ from .config import DEFAULT_TEMPERATURE, GenerationConfig
+@@ -34,6 +35,7 @@ from .errors import (
+     InvalidRequestError,
+     InvalidVoiceError,
+     ModelInferenceError,
++    RuntimeCapabilityError,
+     RuntimeClosedError,
+     SynthesisInputTooLongError,
+     UnsupportedBundleError,
+@@ -50,7 +52,7 @@ from .types import (
+     SynthesisResult,
+     SynthesisSegment,
+ )
+-from .voice import PreparedVoice, prepare_voice
++from .voice import PreparedVoice, _looks_like_path_string, prepare_voice
+ from .voice_level import VoiceLevelConfig, apply_voice_level_calibration
+ from .voice_prompts import VoicePromptInfo
+ from .voice_prompts import inspect_voice_prompt as query_inspect_voice_prompt
+@@ -143,6 +145,7 @@ class PocketRuntime:
+         session_options: Any | None = None,
+         progress: AssetProgressCallback | None = None,
+     ) -> PocketRuntime:
++        precision = _validate_precision(precision)
+         resolved = install_pretrained_bundle(
+             bundle,
+             precision=precision,
+@@ -175,6 +178,13 @@ class PocketRuntime:
+         progress: AssetProgressCallback | None = None,
+     ) -> PocketRuntime:  # noqa: UP037
+         metadata = BundleMetadata.load(resolved.metadata_path)
++        precision = _validate_precision(resolved.precision)
++        if metadata.schema_version != 2:
++            raise UnsupportedBundleError(
++                f"Pocket ONNX v2 requires bundle schema_version 2; found {metadata.schema_version}"
++            )
++        if metadata.raw and metadata.raw.get("supports_voice_cloning") is True:
++            raise UnsupportedBundleError("Pocket ONNX v2 cannot load a reference-cloning bundle")
+         raw_voice_names = resolved.metadata.get("predefined_voice_names")
+         if raw_voice_names is not None:
+             if not isinstance(raw_voice_names, Sequence) or isinstance(
+@@ -223,7 +233,7 @@ class PocketRuntime:
+             tokenizer_path=resolved.tokenizer_path,
+             runtime=runtime,
+             bundle_id=resolved.bundle_id,
+-            precision=resolved.precision,
++            precision=precision,
+             source_revision=resolved.source_revision,
+             cache_dir=cache_dir,
+             offline=offline,
+@@ -277,6 +287,13 @@ class PocketRuntime:
+             )
+         return bundle_language
+
++    @staticmethod
++    def _is_v2_predefined_voice_state(voice: PreparedVoice) -> bool:
++        return (
++            voice.metadata.get("kind") == "predefined"
++            and voice.metadata.get("bundle_schema_version") == 2
++        )
++
+     @property
+     def sample_rate(self) -> int:
+         return self.metadata.sample_rate
+@@ -291,6 +308,19 @@ class PocketRuntime:
+
+     def prepare_voice(self, source: Any) -> PreparedVoice:
+         self._ensure_open()
++        if isinstance(source, PreparedVoice) and not self._is_v2_predefined_voice_state(source):
++            raise RuntimeCapabilityError(
++                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "and reference-audio voice states are unsupported."
++            )
++        if isinstance(source, (Path, tuple, VoicePromptInfo)) or (
++            isinstance(source, str)
++            and (source.startswith("kyutai-tts-voices:") or _looks_like_path_string(source))
++        ):
++            raise RuntimeCapabilityError(
++                "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported. "
++                "Use a bundle-declared predefined native voice state."
++            )
+
+         def load_voice() -> PreparedVoice:
+             return prepare_voice(
+@@ -307,6 +337,11 @@ class PocketRuntime:
+             voice = _call("prepare_voice", load_voice)
+         else:
+             voice = load_voice()
++        if not self._is_v2_predefined_voice_state(voice):
++            raise RuntimeCapabilityError(
++                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "and reference-audio voice states are unsupported."
++            )
+         voice.validate_compatible(
+             bundle_id=self.bundle_id,
+             sample_rate=self.sample_rate,
+@@ -337,6 +372,11 @@ class PocketRuntime:
+         self._ensure_open()
+         if not isinstance(voice, PreparedVoice):
+             raise InvalidVoiceError("voice must be a PreparedVoice")
++        if not self._is_v2_predefined_voice_state(voice):
++            raise InvalidVoiceError(
++                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "and reference-audio voice states are unsupported."
++            )
+         try:
+             voice.validate_compatible(
+                 bundle_id=self.bundle_id,
+@@ -483,6 +523,11 @@ class PocketRuntime:
+         self._validate_language(segment.language)
+         if not isinstance(voice, PreparedVoice):
+             raise InvalidVoiceError("voice must be a PreparedVoice")
++        if not self._is_v2_predefined_voice_state(voice):
++            raise InvalidVoiceError(
++                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "and reference-audio voice states are unsupported."
++            )
+         try:
+             voice.validate_compatible(
+                 bundle_id=self.bundle_id,
+@@ -567,6 +612,11 @@ class PocketRuntime:
+             raise InvalidGenerationConfigError("voice_level must be a VoiceLevelConfig")
+         if not isinstance(voice, PreparedVoice):
+             raise InvalidVoiceError("voice must be a PreparedVoice")
++        if not self._is_v2_predefined_voice_state(voice):
++            raise InvalidVoiceError(
++                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "and reference-audio voice states are unsupported."
++            )
+         try:
+             voice.validate_compatible(
+                 bundle_id=self.bundle_id,
+diff --git a/pocketsynth/voice.py b/pocketsynth/voice.py
+index 6c30208..34cbcc2 100644
+--- a/pocketsynth/voice.py
++++ b/pocketsynth/voice.py
+@@ -201,6 +201,7 @@ def prepare_voice(
+             runtime_fingerprint=bundle_id,
+             metadata={
+                 "kind": "predefined",
++                "bundle_schema_version": 2,
+                 "name": source,
+                 "source_revision": source_revision,
+             },
+diff --git a/pyproject.toml b/pyproject.toml
+index bcf0a16..7c3ab40 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -13,7 +13,7 @@ authors = [{name = "Pocketsynth contributors"}]
+ dependencies = [
+   "numpy>=1.23",
+   "sentencepiece>=0.2,<0.3",
+-  "onnxvoice>=0.2.4,<0.3",
++  "onnxvoice>=0.2.19,<0.3",
+   "voicefolio>=0.1.1,<0.2",
+   "phrasplit>=0.3.4,<0.4",
+ ]
+@@ -31,8 +31,8 @@ classifiers = [
+   "Topic :: Multimedia :: Sound/Audio :: Speech",
+ ]
+ [project.optional-dependencies]
+-cpu = ["onnxvoice[cpu,pocket]>=0.2.4,<0.3"]
+-gpu = ["onnxvoice[gpu,pocket]>=0.2.4,<0.3"]
++cpu = ["onnxvoice[cpu,pocket]>=0.2.19,<0.3"]
++gpu = ["onnxvoice[gpu,pocket]>=0.2.19,<0.3"]
+ playback = ["sounddevice>=0.5,<0.6"]
+ dev = [
+   "pytest>=8",
+diff --git a/tests/fakes.py b/tests/fakes.py
+index 78c73a2..8399324 100644
+--- a/tests/fakes.py
++++ b/tests/fakes.py
+@@ -36,7 +36,7 @@ class FakePocketRuntime:
+                 source=source,
+                 bundle_id=self.bundle_id,
+                 runtime_fingerprint=self.bundle_id,
+-                metadata={"kind": "predefined", "name": source},
++                metadata={"kind": "predefined", "bundle_schema_version": 2, "name": source},
+             )
+         self._prepare_count += 1
+         return PreparedVoice(
+diff --git a/tests/integration/test_first_wav_integration.py b/tests/integration/test_first_wav_integration.py
+new file mode 100644
+index 0000000..6148962
+--- /dev/null
++++ b/tests/integration/test_first_wav_integration.py
+@@ -0,0 +1,34 @@
++from __future__ import annotations
++
++import os
++import wave
++
++import numpy as np
++import pytest
++
++from pocketsynth import PocketRuntime
++
++pytestmark = pytest.mark.integration
++
++
++def test_configured_local_first_wav_is_valid(tmp_path) -> None:
++    bundle_raw = os.environ.get("POCKETSYNTH_TEST_BUNDLE_DIR")
++    if not bundle_raw:
++        pytest.skip("set POCKETSYNTH_TEST_BUNDLE_DIR")
++
++    output = tmp_path / "first-wav.wav"
++    with PocketRuntime.load(bundle_raw, precision="int8") as runtime:
++        result = runtime.synthesize_text(
++            "Hello from the PocketSynth v2 first WAV integration test.", voice="alba"
++        )
++        result.save_wav(output)
++
++    with wave.open(str(output), "rb") as stream:
++        assert stream.getnchannels() == 1
++        assert stream.getsampwidth() == 2
++        assert stream.getnframes() > 0
++        samples = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2")
++
++    assert samples.size > 0
++    assert np.all(np.isfinite(samples))
++    assert np.max(np.abs(samples)) > 0
+diff --git a/tests/integration/test_real_local_wav.py b/tests/integration/test_real_local_wav.py
+index 53753d7..cc19f75 100644
+--- a/tests/integration/test_real_local_wav.py
++++ b/tests/integration/test_real_local_wav.py
+@@ -24,17 +24,16 @@ def _assert_wav(path: Path, *, sample_rate: int) -> None:
+     assert np.max(np.abs(samples)) > 0
+
+
+-def test_real_local_bundle_produces_wav(tmp_path: Path) -> None:
++def test_real_local_bundle_native_voice_produces_wav(tmp_path: Path) -> None:
+     bundle_raw = os.environ.get("POCKETSYNTH_TEST_BUNDLE_DIR")
+-    voice = os.environ.get("POCKETSYNTH_TEST_VOICE_WAV")
+-    if not bundle_raw or not voice:
+-        pytest.skip("set POCKETSYNTH_TEST_BUNDLE_DIR and POCKETSYNTH_TEST_VOICE_WAV")
++    if not bundle_raw:
++        pytest.skip("set POCKETSYNTH_TEST_BUNDLE_DIR")
+
+     bundle = Path(bundle_raw)
+     expected_rate = BundleMetadata.load(bundle / "bundle.json").sample_rate
+-    output = tmp_path / "local.wav"
++    output = tmp_path / "local-predefined.wav"
+     with PocketRuntime.load(bundle, precision="int8") as runtime:
+-        result = runtime.synthesize_text("Local Pocket smoke test.", voice=voice)
++        result = runtime.synthesize_text("Local Pocket v2 smoke test.", voice="alba")
+         assert result.sample_rate == expected_rate
+         assert result.duration_seconds > 0
+         assert np.all(np.isfinite(result.audio))
+diff --git a/tests/integration/test_real_managed_wav.py b/tests/integration/test_real_managed_wav.py
+index 292e446..21a92ed 100644
+--- a/tests/integration/test_real_managed_wav.py
++++ b/tests/integration/test_real_managed_wav.py
+@@ -1,71 +1,15 @@
+ from __future__ import annotations
+
+-import os
+-import wave
+-from pathlib import Path
+-
+-import numpy as np
+ import pytest
+
+-from pocketsynth import PocketRuntime
+-
+-pytestmark = [pytest.mark.integration, pytest.mark.network]
+-
+-
+-def _assert_wav(path: Path, *, sample_rate: int) -> None:
+-    with wave.open(str(path), "rb") as stream:
+-        assert stream.getnchannels() == 1
+-        assert stream.getsampwidth() == 2
+-        assert stream.getframerate() == sample_rate
+-        frames = stream.readframes(stream.getnframes())
+-        assert stream.getnframes() > 0
+-    samples = np.frombuffer(frames, dtype="<i2")
+-    assert samples.size > 0
+-    assert np.max(np.abs(samples)) > 0
+-
+-
+-def _render(bundle: str, voice: str, cache_dir: Path, output: Path, *, offline: bool) -> int:
+-    with PocketRuntime.from_pretrained(
+-        bundle, precision="int8", cache_dir=cache_dir, offline=offline
+-    ) as runtime:
+-        result = runtime.synthesize_text("Managed Pocket smoke test.", voice=voice)
+-        assert result.duration_seconds > 0
+-        assert np.all(np.isfinite(result.audio))
+-        assert float(np.max(np.abs(result.audio))) > 0
+-        result.save_wav(output)
+-        return result.sample_rate
+-
+-
+-def test_managed_english_bundle_produces_wav(tmp_path: Path) -> None:
+-    voice = os.environ.get("POCKETSYNTH_TEST_VOICE_WAV")
+-    if not voice:
+-        pytest.skip("set POCKETSYNTH_TEST_VOICE_WAV")
+-
+-    bundle = os.environ.get("POCKETSYNTH_TEST_BUNDLE", "english_2026-04")
+-    cache_dir = tmp_path / "cache"
+-    first = tmp_path / "managed.wav"
+-    sample_rate = _render(bundle, voice, cache_dir, first, offline=False)
+-    _assert_wav(first, sample_rate=sample_rate)
+-
+-    cached = tmp_path / "managed-offline.wav"
+-    cached_rate = _render(bundle, voice, cache_dir, cached, offline=True)
+-    assert cached_rate == sample_rate
+-    _assert_wav(cached, sample_rate=sample_rate)
+-
++from pocketsynth import request_api_contract
+
+-def test_pinned_kyutai_prompt_synthesizes_online_and_offline(tmp_path: Path) -> None:
+-    if os.environ.get("POCKETSYNTH_TEST_MANAGED_PROMPT") != "1":
+-        pytest.skip("set POCKETSYNTH_TEST_MANAGED_PROMPT=1 to opt into managed prompt downloads")
++pytestmark = pytest.mark.integration
+
+-    bundle = os.environ.get("POCKETSYNTH_TEST_BUNDLE", "english_2026-04")
+-    voice = "kyutai-tts-voices:alba-mackenna/casual"
+-    cache_dir = tmp_path / "cache"
+
+-    first = tmp_path / "managed-prompt.wav"
+-    sample_rate = _render(bundle, voice, cache_dir, first, offline=False)
+-    _assert_wav(first, sample_rate=sample_rate)
++def test_reference_voice_capabilities_are_disabled_for_v2() -> None:
++    contract = request_api_contract()
+
+-    cached = tmp_path / "managed-prompt-offline.wav"
+-    cached_rate = _render(bundle, voice, cache_dir, cached, offline=True)
+-    assert cached_rate == sample_rate
+-    _assert_wav(cached, sample_rate=sample_rate)
++    assert contract.version == 2
++    assert contract.supports_reference_voice is False
++    assert contract.supports_managed_reference_voice is False
+diff --git a/tests/integration/test_real_predefined_voice_wav.py b/tests/integration/test_real_predefined_voice_wav.py
+index cacca22..95e78a7 100644
+--- a/tests/integration/test_real_predefined_voice_wav.py
++++ b/tests/integration/test_real_predefined_voice_wav.py
+@@ -27,7 +27,7 @@ def _assert_wav(path: Path) -> None:
+
+ def _render(cache_dir: Path, output: Path, *, offline: bool) -> None:
+     with PocketRuntime.from_pretrained(
+-        "english_2026-04", precision="int8", cache_dir=cache_dir, offline=offline
++        "english_2026-10", precision="int8", cache_dir=cache_dir, offline=offline
+     ) as runtime:
+         assert "alba" in runtime.predefined_voices
+         result = runtime.synthesize_text(
+diff --git a/tests/test_bundle.py b/tests/test_bundle.py
+index ea42b67..1220d3f 100644
+--- a/tests/test_bundle.py
++++ b/tests/test_bundle.py
+@@ -9,14 +9,15 @@ from pocketsynth.errors import UnsupportedBundleError
+
+ def _bundle(tmp_path: Path) -> Path:
+     data = {
+-        "bundle_name": "english_2026-04",
+-        "language": "english_2026-04",
++        "bundle_name": "english_2026-10",
++        "language": "english_2026-10",
+         "schema_version": 2,
+         "sample_rate": 24000,
+         "samples_per_frame": 1920,
+         "max_token_per_chunk": 50,
+         "tokenizer_file": "tokenizer.model",
+         "bos_before_voice_file": "bos_before_voice.npy",
++        "supports_voice_cloning": False,
+         "predefined_voices": ["alba"],
+     }
+     (tmp_path / "bundle.json").write_text(json.dumps(data))
+@@ -24,27 +25,54 @@ def _bundle(tmp_path: Path) -> Path:
+         "tokenizer.model",
+         "bos_before_voice.npy",
+         "flow_lm_main_int8.onnx",
+-        "flow_lm_flow_int8.onnx",
+-        "mimi_decoder_int8.onnx",
+-        "flow_lm_main.onnx",
+         "flow_lm_flow.onnx",
+         "mimi_decoder.onnx",
+-        "mimi_encoder.onnx",
+         "text_conditioner.onnx",
+     ):
+         (tmp_path / name).write_bytes(b"x")
+     return tmp_path
+
+
+-def test_metadata_and_int8_profile(tmp_path):
++def test_metadata_and_int8_profile(tmp_path: Path) -> None:
+     root = _bundle(tmp_path)
+     metadata = BundleMetadata.load(root / "bundle.json")
+     assert metadata.max_token_per_chunk == 50
+     assert metadata.default_temperature is None
+     paths = BundlePaths.from_directory(root, precision="int8")
+-    assert paths.flow_lm_main.name.endswith("_int8.onnx")
+-    assert paths.mimi_encoder.name == "mimi_encoder.onnx"
++    assert paths.flow_lm_main.name == "flow_lm_main_int8.onnx"
++    assert paths.flow_lm_flow.name == "flow_lm_flow.onnx"
++    assert paths.mimi_decoder.name == "mimi_decoder.onnx"
++    assert paths.mimi_encoder is None
+     assert paths.text_conditioner.name == "text_conditioner.onnx"
++    assert "mimi_encoder" not in paths.runtime_files()
++
++
++def test_fp32_profile_is_rejected(tmp_path: Path) -> None:
++    with pytest.raises(UnsupportedBundleError, match="only the 'int8' profile"):
++        BundlePaths.from_directory(_bundle(tmp_path), precision="fp32")  # type: ignore[arg-type]
++
++
++@pytest.mark.parametrize("schema_version", [True, 2.5, "2"])
++def test_metadata_requires_integer_schema_version(tmp_path: Path, schema_version: object) -> None:
++    root = _bundle(tmp_path)
++    metadata_path = root / "bundle.json"
++    data = json.loads(metadata_path.read_text())
++    data["schema_version"] = schema_version
++    metadata_path.write_text(json.dumps(data))
++
++    with pytest.raises(UnsupportedBundleError, match="schema_version must be an integer"):
++        BundleMetadata.load(metadata_path)
++
++
++def test_v1_reference_cloning_bundle_is_rejected(tmp_path: Path) -> None:
++    root = _bundle(tmp_path)
++    metadata_path = root / "bundle.json"
++    data = json.loads(metadata_path.read_text())
++    data["supports_voice_cloning"] = True
++    metadata_path.write_text(json.dumps(data))
++
++    with pytest.raises(UnsupportedBundleError, match="reference-cloning bundle"):
++        BundlePaths.from_directory(root)
+
+
+ def test_metadata_parses_default_temperature(tmp_path: Path) -> None:
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 7e1f91e..fd8ce97 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -6,7 +6,7 @@ import pytest
+
+ from pocketsynth import DiscoveredBundle, VoicePromptInfo
+ from pocketsynth.__main__ import main
+-from pocketsynth.errors import VoicePromptError
++from pocketsynth.errors import RuntimeCapabilityError
+
+
+ def voice_prompt(ref: str) -> VoicePromptInfo:
+@@ -25,13 +25,13 @@ def voice_prompt(ref: str) -> VoicePromptInfo:
+
+ def discovered_bundle() -> DiscoveredBundle:
+     return DiscoveredBundle(
+-        id="english_2026-04",
+-        ref="pocket:english_2026-04",
++        id="english_2026-10",
++        ref="pocket:english_2026-10",
+         display_name="English",
+         aliases=(),
+         language="en",
+         sample_rate=24_000,
+-        precisions=("int8", "fp32"),
++        precisions=("int8",),
+         predefined_voices=("alba",),
+         default_voice="alba",
+         source_revision="bundle-revision",
+@@ -39,7 +39,7 @@ def discovered_bundle() -> DiscoveredBundle:
+     )
+
+
+-@pytest.mark.parametrize("voice", ["alba", "voice.wav", "kyutai-tts-voices:alba-mackenna/casual"])
++@pytest.mark.parametrize("voice", ["alba"])
+ @pytest.mark.parametrize(
+     ("sentence_split_args", "expected_sentence_split"),
+     [
+@@ -69,7 +69,7 @@ def test_synthesize_cli_wires_generation_and_cache_options(
+                 [
+                     "synthesize",
+                     "--bundle",
+-                    "english_2026-04",
++                    "english_2026-10",
+                     "--voice",
+                     voice,
+                     "--output",
+@@ -95,7 +95,7 @@ def test_synthesize_cli_wires_generation_and_cache_options(
+         )
+
+     factory.assert_called_once_with(
+-        "english_2026-04",
++        "english_2026-10",
+         precision="int8",
+         providers="CPUExecutionProvider",
+         cache_dir=tmp_path / "cache",
+@@ -131,7 +131,7 @@ def test_synthesize_cli_leaves_temperature_to_runtime_by_default(tmp_path) -> No
+                 [
+                     "synthesize",
+                     "--bundle",
+-                    "english_2026-04",
++                    "english_2026-10",
+                     "--voice",
+                     "alba",
+                     "--output",
+@@ -150,7 +150,7 @@ def test_check_reports_available_provider(capsys) -> None:
+     output = capsys.readouterr().out
+     assert "OnnxVoice:" in output
+     assert "Voicefolio:" in output
+-    assert "Managed reference voice catalog and WAV cache: Voicefolio" in output
++    assert "Voice prompt metadata catalog: Voicefolio" in output
+     assert "ORT providers:" in output
+
+
+@@ -169,15 +169,13 @@ def test_check_validates_predefined_names_from_catalog(
+             "pocketsynth.__main__.discover_bundles", return_value=(discovered_bundle(),)
+         ) as discover,
+         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
+-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
+     ):
+-        status = main(["check", "--bundle", "english_2026-04", "--voice", voice])
++        status = main(["check", "--bundle", "english_2026-10", "--voice", voice])
+
+     output = capsys.readouterr().out
+     assert status == expected_status
+     assert expected_text in output
+     discover.assert_called_once_with(cache_dir=None, offline=False)
+-    read_wav.assert_not_called()
+
+
+ def test_check_validates_predefined_name_from_local_bundle(tmp_path, capsys) -> None:
+@@ -188,29 +186,21 @@ def test_check_validates_predefined_name_from_local_bundle(tmp_path, capsys) ->
+     with (
+         patch("pocketsynth.__main__.BundlePaths.from_directory", return_value=paths),
+         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
+-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
+     ):
+         status = main(["check", "--bundle-dir", str(tmp_path), "--voice", "alba"])
+
+     assert status == 0
+     assert "Predefined voice: OK (alba)" in capsys.readouterr().out
+-    read_wav.assert_not_called()
+
+
+-def test_check_keeps_local_wav_path_string(tmp_path, capsys) -> None:
++def test_check_rejects_local_wav_path_for_v2(tmp_path, capsys) -> None:
+     wav_path = str(tmp_path / "reference.wav")
+-    with (
+-        patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
+-        patch(
+-            "pocketsynth.__main__._read_pcm_wav",
+-            return_value=(object(), 24000),
+-        ) as read_wav,
+-    ):
++    with patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]):
+         status = main(["check", "--voice", wav_path])
+
+-    assert status == 0
+-    assert "Voice WAV: OK (sample rate 24000 Hz)" in capsys.readouterr().out
+-    read_wav.assert_called_once_with(wav_path)
++    output = capsys.readouterr().out
++    assert status == 1
++    assert "reference-audio voice cloning is unsupported by Pocket ONNX v2" in output
+
+
+ def test_synthesize_cli_documents_sentence_split_modes(capsys) -> None:
+@@ -261,22 +251,18 @@ def test_voices_list_filters_catalog_without_fetching_audio(tmp_path, capsys) ->
+     )
+
+
+-def test_check_inspects_managed_voice_without_fetching_audio(capsys) -> None:
++def test_check_rejects_managed_reference_voice_for_v2(capsys) -> None:
+     ref = "kyutai-tts-voices:alba-mackenna/casual"
+-    prompt = voice_prompt(ref)
+-
+     with (
+-        patch("pocketsynth.__main__.inspect_voice_prompt", return_value=prompt) as inspect,
+         patch("onnxvoice.available_providers", return_value=["CPUExecutionProvider"]),
+-        patch("pocketsynth.__main__._read_pcm_wav") as read_wav,
+         patch("pocketsynth.__main__.PocketRuntime.from_pretrained") as factory,
+     ):
+         status = main(["check", "--offline", "--voice", ref])
+
+-    assert status == 0
+-    assert f"Managed voice prompt: OK ({ref})" in capsys.readouterr().out
+-    inspect.assert_called_once_with(ref, cache_dir=None, offline=True)
+-    read_wav.assert_not_called()
++    assert status == 1
++    assert (
++        "reference-audio voice cloning is unsupported by Pocket ONNX v2" in capsys.readouterr().out
++    )
+     factory.assert_not_called()
+
+
+@@ -290,14 +276,16 @@ def test_synthesize_cli_reports_invalid_managed_voice_cleanly(tmp_path, capsys)
+         patch("pocketsynth.__main__.PocketRuntime.from_pretrained", return_value=context),
+         patch(
+             "pocketsynth.__main__.synthesize_with_runtime",
+-            side_effect=VoicePromptError("Unknown voice prompt"),
++            side_effect=RuntimeCapabilityError(
++                "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported."
++            ),
+         ),
+     ):
+         status = main(
+             [
+                 "synthesize",
+                 "--bundle",
+-                "english_2026-04",
++                "english_2026-10",
+                 "--offline",
+                 "--voice",
+                 ref,
+@@ -308,4 +296,4 @@ def test_synthesize_cli_reports_invalid_managed_voice_cleanly(tmp_path, capsys)
+         )
+
+     assert status == 1
+-    assert "FAIL synthesis: Unknown voice prompt" in capsys.readouterr().err
++    assert "FAIL synthesis: Pocket ONNX v2 has no Mimi encoder" in capsys.readouterr().err
+diff --git a/tests/test_convenience.py b/tests/test_convenience.py
+index f0ff08b..d5e3065 100644
+--- a/tests/test_convenience.py
++++ b/tests/test_convenience.py
+@@ -112,7 +112,7 @@ def test_synthesize_uses_runtime_and_prepares_voice() -> None:
+             lsd_steps=2,
+             max_frames=100,
+             frames_after_eos=0,
+-            precision="fp32",
++            precision="int8",
+             cache_dir="cache",
+             offline=True,
+             refresh_catalog=True,
+@@ -127,7 +127,7 @@ def test_synthesize_uses_runtime_and_prepares_voice() -> None:
+     np.testing.assert_array_equal(result.audio, expected.audio)
+     factory.assert_called_once_with(
+         "test-bundle",
+-        precision="fp32",
++        precision="int8",
+         cache_dir="cache",
+         offline=True,
+         refresh_catalog=True,
+diff --git a/tests/test_discovery.py b/tests/test_discovery.py
+index a090d4e..3475000 100644
+--- a/tests/test_discovery.py
++++ b/tests/test_discovery.py
+@@ -18,17 +18,17 @@ from pocketsynth.discovery import (
+
+ def catalog_item() -> SimpleNamespace:
+     return SimpleNamespace(
+-        id="english_2026-04",
+-        ref="pocket:english_2026-04",
++        id="english_2026-10",
++        ref="pocket:english_2026-10",
+         aliases=("english", "en"),
+         sample_rate=24_000,
+         voices=("alba",),
+         default_voice="alba",
+         artifacts=(SimpleNamespace(quality="fp16"),),
+         metadata={
+-            "display_name": "English 2026-04",
++            "display_name": "English 2026-10",
+             "language": "en",
+-            "profiles": {"int8": {}, "fp32": {}},
++            "profiles": {"int8": {}},
+             "predefined_voice_names": ["alba"],
+             "source_revision": "bundle-revision",
+             "max_token_per_chunk": 512,
+@@ -128,13 +128,13 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
+     assert isinstance(result, tuple)
+     assert isinstance(result[0], DiscoveredBundle)
+     assert result[0] == DiscoveredBundle(
+-        id="english_2026-04",
+-        ref="pocket:english_2026-04",
+-        display_name="English 2026-04",
++        id="english_2026-10",
++        ref="pocket:english_2026-10",
++        display_name="English 2026-10",
+         aliases=("english", "en"),
+         language="en",
+         sample_rate=24_000,
+-        precisions=("fp16", "fp32", "int8"),
++        precisions=("int8",),
+         predefined_voices=("alba",),
+         default_voice="alba",
+         source_revision="bundle-revision",
+@@ -202,8 +202,8 @@ def test_bundle_discovery_adapter_only_lists_catalog_metadata(tmp_path: Path) ->
+
+ def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
+     bundle = DiscoveredBundle(
+-        id="english_2026-04",
+-        ref="pocket:english_2026-04",
++        id="english_2026-10",
++        ref="pocket:english_2026-10",
+         display_name="English",
+         aliases=(),
+         language="en",
+@@ -215,13 +215,13 @@ def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
+         max_tokens=512,
+     )
+
+-    with patch("pocketsynth.discovery.version", return_value="0.2.2"):
++    with patch("pocketsynth.discovery.version", return_value="0.2.19"):
+         identity = runtime_identity(bundle)
+         identity_again = runtime_identity(bundle)
+
+     assert identity == {
+         "engine_version": __version__,
+-        "runtime_revision": "0.2.2",
++        "runtime_revision": "0.2.19",
+         "request_api_version": str(REQUEST_API_VERSION),
+         "catalog_revision": None,
+         "bundle_revision": "bundle-revision",
+@@ -231,14 +231,14 @@ def test_runtime_identity_uses_versions_and_separate_bundle_revision() -> None:
+
+ def test_runtime_identity_supports_installed_bundle_and_no_bundle() -> None:
+     bundle = PocketBundle(
+-        bundle_id="english_2026-04",
++        bundle_id="english_2026-10",
+         path=Path("bundle"),
+         tokenizer_path=Path("tokenizer.model"),
+         metadata_path=Path("metadata.json"),
+         source_revision="installed-revision",
+     )
+
+-    with patch("pocketsynth.discovery.version", return_value="0.2.2"):
++    with patch("pocketsynth.discovery.version", return_value="0.2.19"):
+         with_bundle = runtime_identity(bundle)
+         without_bundle = runtime_identity()
+
+diff --git a/tests/test_examples.py b/tests/test_examples.py
+index cc578b4..9cfe544 100644
+--- a/tests/test_examples.py
++++ b/tests/test_examples.py
+@@ -1,20 +1,18 @@
+ from __future__ import annotations
+
+-import csv
+ import subprocess
+ import sys
+ from pathlib import Path
+ from types import SimpleNamespace
+-from unittest.mock import MagicMock, patch
++from unittest.mock import patch
+
+ from examples.clone_all_kyutai_voices import main as clone_all_main
+-from examples.clone_all_kyutai_voices import safe_output_name
+ from examples.kyutai_voice import main as kyutai_voice_main
+
+ ROOT = Path(__file__).resolve().parents[1]
+
+
+-def test_example_runner_lists_first_wav_paths() -> None:
++def test_example_runner_lists_only_supported_synthesis_examples() -> None:
+     result = subprocess.run(
+         [sys.executable, "examples/run_all.py", "--list"],
+         cwd=ROOT,
+@@ -25,11 +23,11 @@ def test_example_runner_lists_first_wav_paths() -> None:
+
+     assert "quickstart.py\tmanaged" in result.stdout
+     assert "predefined_voice.py\tmanaged" in result.stdout
+-    assert "kyutai_voice.py\tmanaged" in result.stdout
+     assert "local_bundle.py\tlocal" in result.stdout
++    assert "kyutai_voice.py" not in result.stdout
+
+
+-def test_quickstart_help_is_available_without_runtime_assets() -> None:
++def test_quickstart_help_documents_native_predefined_voice() -> None:
+     result = subprocess.run(
+         [sys.executable, "examples/quickstart.py", "--help"],
+         cwd=ROOT,
+@@ -37,232 +35,79 @@ def test_quickstart_help_is_available_without_runtime_assets() -> None:
+         text=True,
+         check=True,
+     )
++    help_text = " ".join(result.stdout.split())
+
+-    assert "--voice" in result.stdout
+-    assert "--output" in result.stdout
++    assert "--voice" in help_text
++    assert "native predefined voice" in help_text
++    assert "reference WAV" not in help_text
+
+
+-def test_long_text_example_help_is_available_without_runtime_assets() -> None:
++def test_local_bundle_help_is_available_without_runtime_assets() -> None:
+     result = subprocess.run(
+-        [sys.executable, "examples/long_text.py", "--help"],
++        [sys.executable, "examples/local_bundle.py", "--help"],
+         cwd=ROOT,
+         capture_output=True,
+         text=True,
+         check=True,
+     )
+
+-    help_text = " ".join(result.stdout.split())
+-    assert "lightweight sentence segmentation" in help_text
+-    assert "sentence_split='none' bypass" in help_text
++    assert "--bundle-dir" in result.stdout
++    assert "native predefined voice" in result.stdout
+
+
+-def test_kyutai_voice_example_help_is_available_without_runtime_assets() -> None:
++def test_long_text_example_help_is_available_without_runtime_assets() -> None:
+     result = subprocess.run(
+-        [sys.executable, "examples/kyutai_voice.py", "--help"],
++        [sys.executable, "examples/long_text.py", "--help"],
+         cwd=ROOT,
+         capture_output=True,
+         text=True,
+         check=True,
+     )
+     help_text = " ".join(result.stdout.split())
+-    assert "--voice VOICE" in help_text
+-    assert "--offline" in result.stdout
+-    assert "--pin-prompt" in result.stdout
+-
+-
+-def test_clone_all_example_help_lists_requested_options() -> None:
+-    result = subprocess.run(
+-        [sys.executable, "examples/clone_all_kyutai_voices.py", "--help"],
+-        cwd=ROOT,
+-        capture_output=True,
+-        text=True,
+-        check=True,
+-    )
+-    for option in (
+-        "--bundle",
+-        "--text",
+-        "--output-dir",
+-        "--dataset",
+-        "--variant",
+-        "--limit",
+-        "--dry-run",
+-        "--offline",
+-        "--exclude-noncommercial",
+-    ):
+-        assert option in result.stdout
+-
+-
+-def test_kyutai_voice_example_uses_managed_ref_without_manual_download(tmp_path: Path) -> None:
+-    runtime = MagicMock()
+-    context = MagicMock()
+-    context.__enter__.return_value = runtime
+-    context.__exit__.return_value = False
+-    output = tmp_path / "sample.wav"
+-
+-    with patch(
+-        "examples.kyutai_voice.PocketRuntime.from_pretrained", return_value=context
+-    ) as factory:
+-        status = kyutai_voice_main(
+-            [
+-                "--bundle",
+-                "test-bundle",
+-                "--voice",
+-                "kyutai-tts-voices:alba-mackenna/casual",
+-                "--output",
+-                str(output),
+-                "--offline",
+-            ]
+-        )
+-
+-    assert status == 0
+-    factory.assert_called_once_with("test-bundle", cache_dir=None, offline=True)
+-    runtime.prepare_voice.assert_called_once_with("kyutai-tts-voices:alba-mackenna/casual")
+-    runtime.synthesize_text.assert_called_once()
+-    runtime.synthesize_text.return_value.save_wav.assert_called_once_with(output)
+
++    assert "lightweight sentence segmentation" in help_text
++    assert "sentence_split='none' bypass" in help_text
+
+-def test_kyutai_voice_example_can_pin_prompt_metadata(tmp_path: Path) -> None:
+-    prompt = MagicMock()
+-    runtime = MagicMock()
+-    context = MagicMock()
+-    context.__enter__.return_value = runtime
+-    context.__exit__.return_value = False
+-    output = tmp_path / "pinned.wav"
+
+-    with (
+-        patch("examples.kyutai_voice.inspect_voice_prompt", return_value=prompt) as inspect,
+-        patch(
+-            "examples.kyutai_voice.PocketRuntime.from_pretrained", return_value=context
+-        ) as factory,
+-    ):
+-        status = kyutai_voice_main(
+-            [
+-                "--voice",
+-                "kyutai-tts-voices:alba-mackenna/casual",
+-                "--pin-prompt",
+-                "--output",
+-                str(output),
+-                "--offline",
+-            ]
+-        )
++def test_kyutai_example_inspects_metadata_without_opening_runtime(capsys) -> None:
++    ref = "kyutai-tts-voices:alba-mackenna/casual"
++    prompt = SimpleNamespace(
++        ref=ref,
++        source_repository="kyutai/tts-voices",
++        source_revision="prompt-revision",
++        source_path="alba-mackenna/casual.wav",
++        license="cc-by-4.0",
++    )
++    with patch("examples.kyutai_voice.inspect_voice_prompt", return_value=prompt) as inspect:
++        status = kyutai_voice_main(["--voice", ref, "--offline"])
+
+     assert status == 0
+-    inspect.assert_called_once_with(
+-        "kyutai-tts-voices:alba-mackenna/casual", cache_dir=None, offline=True
+-    )
+-    factory.assert_called_once_with("english_2026-04", cache_dir=None, offline=True)
+-    runtime.prepare_voice.assert_called_once_with(prompt)
+-    runtime.synthesize_text.assert_called_once()
++    inspect.assert_called_once_with(ref, cache_dir=None, offline=True)
++    output = capsys.readouterr().out
++    assert f"Prompt metadata: {ref}" in output
++    assert "does not support reference-audio synthesis" in output
+
+
+-def test_clone_all_continues_after_errors_and_writes_manifest(tmp_path: Path) -> None:
+-    prompts = (
+-        SimpleNamespace(
+-            ref="kyutai-tts-voices:alba-mackenna/casual",
+-            source_path="alba-mackenna/casual.wav",
+-            license="CC-BY-4.0",
+-            variant="casual",
+-        ),
+-        SimpleNamespace(
+-            ref="kyutai-tts-voices:vctk/speaker-2",
+-            source_path="vctk/speaker-2.wav",
+-            license="CC-BY-4.0",
+-            variant="casual",
+-        ),
+-        SimpleNamespace(
+-            ref="kyutai-tts-voices:donation/nc",
+-            source_path="donation/nc.wav",
+-            license="CC-BY-NC-4.0",
+-            variant="casual",
+-        ),
++def test_clone_all_example_lists_metadata_without_opening_runtime(capsys) -> None:
++    prompt = SimpleNamespace(
++        ref="kyutai-tts-voices:alba-mackenna/casual",
++        dataset="alba-mackenna",
++        variant="casual",
++        license="cc-by-4.0",
++        source_path="alba-mackenna/casual.wav",
+     )
+-    runtime = MagicMock()
+-    runtime.__enter__.return_value = runtime
+-    runtime.__exit__.return_value = False
+-    prepared: list[str] = []
+-    audio = MagicMock()
+-    audio.save_wav.side_effect = lambda path: Path(path).write_bytes(b"fake wav")
+-    runtime.synthesize_text.return_value = audio
+-
+-    def prepare(ref: str) -> str:
+-        prepared.append(ref)
+-        if ref == prompts[1].ref:
+-            raise RuntimeError("broken sample")
+-        return ref
+-
+-    runtime.prepare_voice.side_effect = prepare
+-    output_dir = tmp_path / "voices"
+-
+-    with (
+-        patch(
+-            "examples.clone_all_kyutai_voices.list_voice_prompts", return_value=prompts
+-        ) as listing,
+-        patch(
+-            "examples.clone_all_kyutai_voices.PocketRuntime.from_pretrained", return_value=runtime
+-        ) as factory,
+-    ):
+-        status = clone_all_main(
+-            [
+-                "--bundle",
+-                "test-bundle",
+-                "--text",
+-                "sample text",
+-                "--output-dir",
+-                str(output_dir),
+-                "--dataset",
+-                "alba-mackenna",
+-                "--variant",
+-                "casual",
+-                "--limit",
+-                "2",
+-                "--offline",
+-                "--exclude-noncommercial",
+-            ]
+-        )
++    with patch(
++        "examples.clone_all_kyutai_voices.list_voice_prompts", return_value=(prompt,)
++    ) as listing:
++        status = clone_all_main(["--dataset", "alba-mackenna", "--offline"])
+
+-    assert status == 1
++    assert status == 0
+     listing.assert_called_once_with(
+         cache_dir=None,
+         offline=True,
+         dataset="alba-mackenna",
+-        variant="casual",
+-    )
+-    factory.assert_called_once_with("test-bundle", cache_dir=None, offline=True)
+-    assert prepared == [prompts[0].ref, prompts[1].ref]
+-    assert (output_dir / "alba-mackenna__casual.wav").is_file()
+-    assert not (output_dir / "vctk__speaker-2.wav").exists()
+-    with (output_dir / "manifest.csv").open(encoding="utf-8", newline="") as stream:
+-        rows = list(csv.DictReader(stream))
+-    assert [row["status"] for row in rows] == ["ok", "error"]
+-    assert rows[1]["error"] == "RuntimeError: broken sample"
+-    assert rows[1]["output"].endswith("vctk__speaker-2.wav")
+-
+-
+-def test_clone_all_dry_run_discovers_every_prompt_without_opening_runtime(tmp_path: Path) -> None:
+-    prompts = tuple(
+-        SimpleNamespace(
+-            ref=f"kyutai-tts-voices:speaker/{index}",
+-            source_path=f"speaker/{index}.wav",
+-            license="CC-BY-4.0",
+-            variant="casual",
+-        )
+-        for index in range(3)
++        variant=None,
+     )
+-    output_dir = tmp_path / "dry-run"
+-
+-    with (
+-        patch(
+-            "examples.clone_all_kyutai_voices.list_voice_prompts", return_value=prompts
+-        ) as listing,
+-        patch("examples.clone_all_kyutai_voices.PocketRuntime.from_pretrained") as factory,
+-    ):
+-        status = clone_all_main(["--output-dir", str(output_dir), "--dry-run"])
+-
+-    assert status == 0
+-    factory.assert_not_called()
+-    listing.assert_called_once_with(cache_dir=None, offline=False, dataset=None, variant=None)
+-    with (output_dir / "manifest.csv").open(encoding="utf-8", newline="") as stream:
+-        rows = list(csv.DictReader(stream))
+-    assert len(rows) == len(prompts)
+-    assert all(row["status"] == "dry-run" for row in rows)
+-    assert safe_output_name("speaker/../unsafe name") == "speaker__..__unsafe__name.wav"
++    output = capsys.readouterr().out
++    assert f"{prompt.ref}\talba-mackenna\tcasual\tcc-by-4.0\t{prompt.source_path}" in output
++    assert "No audio rendered" in output
+diff --git a/tests/test_onnxvoice_boundary.py b/tests/test_onnxvoice_boundary.py
+index 43b1278..2473049 100644
+--- a/tests/test_onnxvoice_boundary.py
++++ b/tests/test_onnxvoice_boundary.py
+@@ -31,8 +31,9 @@ from tests.fakes import FakeBundleMetadata
+
+
+ def test_normalize_pocket_ref():
+-    assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-04"
++    assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-10"
+     assert normalize_pocket_ref("pocket:german") == "pocket:german"
++    assert normalize_pocket_ref("french_24l") == "pocket:french"
+     with pytest.raises(BundleNotFoundError):
+         normalize_pocket_ref("piper:en_US-lessac-medium")
+
+@@ -99,8 +100,18 @@ def test_flow_voice_state_is_isolated_across_backend_inference_calls() -> None:
+     state_b_array = np.array([8.0], dtype=np.float32)
+     state_a = PocketVoiceState(flow_state={"carry": state_a_array}, sample_rate=24_000)
+     state_b = PocketVoiceState(flow_state={"carry": state_b_array}, sample_rate=24_000)
+-    voice_a = PreparedVoice(state=state_a, sample_rate=24_000, bundle_id="parity-test")
+-    voice_b = PreparedVoice(state=state_b, sample_rate=24_000, bundle_id="parity-test")
++    voice_a = PreparedVoice(
++        state=state_a,
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
++    voice_b = PreparedVoice(
++        state=state_b,
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+
+     with (
+         patch("pocketsynth.runtime.PocketFrontend"),
+@@ -185,7 +196,7 @@ def test_huggingface_dependency_error_explains_pocketsynth_install() -> None:
+
+ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> None:
+     bundle = {
+-        "bundle_name": "english_2026-04",
++        "bundle_name": "english_2026-10",
+         "language": "en",
+         "schema_version": 2,
+         "sample_rate": 24000,
+@@ -197,8 +208,8 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
+     metadata_path = tmp_path / "bundle.json"
+     metadata_path.write_text(json.dumps(bundle), encoding="utf-8")
+     resolved = ResolvedPocketBundle(
+-        ref="pocket:english_2026-04",
+-        bundle_id="english_2026-04",
++        ref="pocket:english_2026-10",
++        bundle_id="english_2026-10",
+         path=tmp_path,
+         tokenizer_path=tmp_path / "tokenizer.model",
+         metadata_path=metadata_path,
+@@ -270,15 +281,16 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
+     assert voice.state is state
+     assert voice.metadata == {
+         "kind": "predefined",
++        "bundle_schema_version": 2,
+         "name": "alba",
+         "source_revision": "catalog-revision",
+     }
+-    assert voice.bundle_id == "english_2026-04"
++    assert voice.bundle_id == "english_2026-10"
+
+
+ def test_managed_bundle_rejects_catalog_voice_name_disagreement(tmp_path: Path) -> None:
+     bundle = {
+-        "bundle_name": "english_2026-04",
++        "bundle_name": "english_2026-10",
+         "language": "en",
+         "schema_version": 2,
+         "sample_rate": 24000,
+@@ -291,8 +303,8 @@ def test_managed_bundle_rejects_catalog_voice_name_disagreement(tmp_path: Path)
+     metadata_path = tmp_path / "bundle.json"
+     metadata_path.write_text(json.dumps(bundle), encoding="utf-8")
+     resolved = ResolvedPocketBundle(
+-        ref="pocket:english_2026-04",
+-        bundle_id="english_2026-04",
++        ref="pocket:english_2026-10",
++        bundle_id="english_2026-10",
+         path=tmp_path,
+         tokenizer_path=tmp_path / "tokenizer.model",
+         metadata_path=metadata_path,
+diff --git a/tests/test_package_boundary.py b/tests/test_package_boundary.py
+index f5019fb..6037da1 100644
+--- a/tests/test_package_boundary.py
++++ b/tests/test_package_boundary.py
+@@ -101,16 +101,16 @@ def test_cli_and_examples_do_not_import_private_onnxvoice_catalog_adapters() ->
+ def test_project_metadata_has_only_supported_engine_dependencies() -> None:
+     metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8").casefold()
+     assert all(name not in metadata for name in FORBIDDEN_IMPORTS)
+-    assert '"onnxvoice>=0.2.4,<0.3"' in metadata
+-    assert '"onnxvoice[cpu,pocket]>=0.2.4,<0.3"' in metadata
+-    assert '"onnxvoice[gpu,pocket]>=0.2.4,<0.3"' in metadata
++    assert '"onnxvoice>=0.2.19,<0.3"' in metadata
++    assert '"onnxvoice[cpu,pocket]>=0.2.19,<0.3"' in metadata
++    assert '"onnxvoice[gpu,pocket]>=0.2.19,<0.3"' in metadata
+     onnxvoice_minimums = re.findall(r'"onnxvoice(?:\[[^]]+\])?>=([^,<"]+)', metadata)
+     assert onnxvoice_minimums
+     assert '"voicefolio>=0.1.1,<0.2"' in metadata
+     assert '"voicefolio[playback]' not in metadata
+-    assert set(onnxvoice_minimums) == {"0.2.4"}
++    assert set(onnxvoice_minimums) == {"0.2.19"}
+     adapter = (PACKAGE / "_onnxvoice.py").read_text(encoding="utf-8")
+-    assert '_ONNXVOICE_MINIMUM_VERSION = "0.2.4"' in adapter
++    assert '_ONNXVOICE_MINIMUM_VERSION = "0.2.19"' in adapter
+
+
+ def test_managed_prompt_adapter_is_separate_from_onnxvoice_prompt_operations() -> None:
+@@ -128,7 +128,7 @@ def test_managed_prompt_adapter_is_separate_from_onnxvoice_prompt_operations() -
+ def test_onnxvoice_compatibility_workflow_covers_supported_versions() -> None:
+     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+
+-    assert 'onnxvoice-version: ["0.2.4"]' in workflow
++    assert 'onnxvoice-version: ["0.2.19"]' in workflow
+     for test_file in (
+         "tests/test_onnxvoice_boundary.py",
+         "tests/test_package_boundary.py",
+@@ -141,5 +141,5 @@ def test_onnxvoice_compatibility_workflow_covers_supported_versions() -> None:
+ def test_publish_workflow_requires_supported_onnxvoice_window() -> None:
+     workflow = (ROOT / ".github" / "workflows" / "python-publish.yml").read_text(encoding="utf-8")
+
+-    assert 'has_minimum([requirement], "onnxvoice", "0.2.4")' in workflow
++    assert 'has_minimum([requirement], "onnxvoice", "0.2.19")' in workflow
+     assert 'spec.operator == "<" and Version(spec.version) == Version("0.3")' in workflow
+diff --git a/tests/test_request_api_contract.py b/tests/test_request_api_contract.py
+index 550ce9d..43d3330 100644
+--- a/tests/test_request_api_contract.py
++++ b/tests/test_request_api_contract.py
+@@ -29,7 +29,7 @@ PUBLIC_RUNTIME_ERRORS = (
+ def test_request_api_contract_is_public() -> None:
+     contract = request_api_contract()
+
+-    assert REQUEST_API_VERSION == 1
++    assert REQUEST_API_VERSION == 2
+     assert isinstance(contract, RequestApiContract)
+     assert contract.version == REQUEST_API_VERSION
+     assert contract.request_type is SynthesisRequest
+@@ -51,8 +51,8 @@ def test_request_api_contract_declares_atomic_caller_owned_boundaries() -> None:
+     assert contract.supports_pronunciation_overrides is False
+     assert contract.supports_whole_request_phonemes is False
+     assert contract.supports_named_voices is True
+-    assert contract.supports_reference_voice is True
+-    assert contract.supports_managed_reference_voice is True
++    assert contract.supports_reference_voice is False
++    assert contract.supports_managed_reference_voice is False
+     assert contract.supports_word_timings is False
+     assert contract.supports_voice_level is True
+     assert contract.supports_request_measurement is True
+@@ -71,7 +71,7 @@ def test_request_api_contract_import_is_dependency_light() -> None:
+ import sys
+ from pocketsynth import request_api_contract
+ contract = request_api_contract()
+-assert contract.version == 1
++assert contract.version == 2
+ assert 'onnxvoice' not in sys.modules
+ assert 'pocketsynth.convenience' not in sys.modules
+ assert 'pocketsynth.text_split' not in sys.modules
+diff --git a/tests/test_runtime_strict.py b/tests/test_runtime_strict.py
+index 455b49d..d4e9afa 100644
+--- a/tests/test_runtime_strict.py
++++ b/tests/test_runtime_strict.py
+@@ -21,7 +21,6 @@ from pocketsynth.runtime import PocketRuntime
+ from pocketsynth.types import LinguisticToken, PronunciationOverride, SynthesisRequest
+ from pocketsynth.voice import PreparedVoice
+ from pocketsynth.voice_level import VoiceLevelConfig
+-from pocketsynth.voice_prompts import VoicePromptInfo
+ from tests.fakes import FakeBundleMetadata
+
+
+@@ -102,7 +101,7 @@ def make_voice(
+         sample_rate=sample_rate,
+         bundle_id=bundle_id,
+         fingerprint="voice-fingerprint",
+-        metadata=metadata or {},
++        metadata=metadata or {"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
+         source_revision=source_revision,
+     )
+
+@@ -416,7 +415,7 @@ def test_infer_tokens_capacity_guard_uses_public_typed_error() -> None:
+ def test_predefined_voice_uses_catalog_gain_and_revision_identity() -> None:
+     runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
+     voice = make_voice(
+-        metadata={"kind": "predefined", "name": "alba"},
++        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
+         source_revision="revision-1",
+     )
+
+@@ -444,65 +443,38 @@ def test_predefined_voice_uses_catalog_gain_and_revision_identity() -> None:
+     }
+
+
+-def test_reference_voice_without_catalog_gain_reports_missing_calibration() -> None:
+-    runtime, _, _ = make_runtime()
++def test_reference_voice_state_is_rejected_by_v2() -> None:
++    runtime, _, backend = make_runtime()
+     voice = make_voice(metadata={"kind": "reference"})
+
+-    result = runtime.synthesize(
+-        SynthesisRequest(id="reference", text="hello"),
+-        voice=voice,
+-        voice_level=VoiceLevelConfig(mode="calibrated"),
+-    )
++    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
++        runtime.synthesize(
++            SynthesisRequest(id="reference", text="hello"),
++            voice=voice,
++            voice_level=VoiceLevelConfig(mode="calibrated"),
++        )
+
+-    np.testing.assert_array_equal(result.audio, np.arange(5, dtype=np.float32))
+-    assert result.metadata["voice_identity"] == {
+-        "kind": "reference",
+-        "sha256": "voice-fingerprint",
+-        "sample_rate": 24_000,
+-    }
+-    assert result.metadata["voice_level_application"]["source"] == "missing_calibration"
++    assert backend.calls == []
+
+
+-def test_managed_reference_does_not_use_predefined_voice_calibration() -> None:
+-    runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
+-    info = VoicePromptInfo(
+-        ref="kyutai-tts-voices:alba-mackenna/casual",
+-        source_repository="kyutai/tts-voices",
+-        source_revision="prompt-revision",
+-        source_path="alba-mackenna/casual.wav",
+-        size=1234,
+-        sha256="a" * 64,
+-        license="cc-by-4.0",
+-        dataset="alba-mackenna",
+-        variant="casual",
+-    )
++def test_managed_reference_voice_state_is_rejected_by_v2() -> None:
++    runtime, _, backend = make_runtime()
+     voice = make_voice(metadata={"kind": "managed_reference"})
+-    voice = PreparedVoice(
+-        state=voice.state,
+-        sample_rate=voice.sample_rate,
+-        bundle_id=voice.bundle_id,
+-        metadata=voice.metadata,
+-        fingerprint=voice.fingerprint,
+-        source_revision=voice.source_revision,
+-        voice_prompt=info,
+-    )
+
+-    result = runtime.synthesize(
+-        SynthesisRequest(id="managed", text="hello"),
+-        voice=voice,
+-        voice_level=VoiceLevelConfig(mode="calibrated"),
+-    )
++    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
++        runtime.synthesize(
++            SynthesisRequest(id="managed", text="hello"),
++            voice=voice,
++            voice_level=VoiceLevelConfig(mode="calibrated"),
++        )
+
+-    assert result.metadata["voice_identity"]["kind"] == "managed_reference"
+-    assert result.metadata["voice_identity"]["source_sha256"] == info.sha256
+-    assert result.metadata["voice_level_application"]["source"] == "missing_calibration"
+-    np.testing.assert_array_equal(result.audio, np.arange(5, dtype=np.float32))
++    assert backend.calls == []
+
+
+ def test_explicit_voice_gain_overrides_calibration_policy() -> None:
+     runtime, _, _ = make_runtime(raw_metadata={"voice_level_calibration": {"alba": -6.0}})
+     voice = make_voice(
+-        metadata={"kind": "predefined", "name": "alba"},
++        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
+         source_revision="revision-1",
+     )
+
+diff --git a/tests/test_runtime_synthesis.py b/tests/test_runtime_synthesis.py
+index 52d2532..98435ac 100644
+--- a/tests/test_runtime_synthesis.py
++++ b/tests/test_runtime_synthesis.py
+@@ -1,3 +1,4 @@
++from pathlib import Path
+ from types import SimpleNamespace
+ from unittest.mock import MagicMock, patch
+
+@@ -9,7 +10,9 @@ from pocketsynth.errors import (
+     EmptyTextError,
+     InvalidLanguageError,
+     ModelInferenceError,
++    RuntimeCapabilityError,
+     RuntimeClosedError,
++    UnsupportedBundleError,
+ )
+ from pocketsynth.runtime import PocketRuntime
+ from pocketsynth.types import SynthesisRequest, SynthesisSegment
+@@ -60,7 +63,7 @@ def make_runtime(
+     *, recommendation: int | None = 9, default_temperature: float | None = None
+ ) -> tuple[PocketRuntime, FakeInferenceRuntime]:
+     metadata = FakeBundleMetadata(
+-        language="english_2026-04",
++        language="english_2026-10",
+         model_recommended_frames_after_eos=recommendation,
+         default_temperature=default_temperature,
+     )
+@@ -71,14 +74,41 @@ def make_runtime(
+             metadata=metadata,  # type: ignore[arg-type]
+             tokenizer_path=MagicMock(),
+             runtime=backend,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+             precision="int8",
+         )
+     return runtime, backend
+
+
+ def make_voice() -> PreparedVoice:
+-    return PreparedVoice(state=object(), sample_rate=24_000, bundle_id="english_2026-04")
++    return PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="english_2026-10",
++        metadata={"kind": "predefined", "bundle_schema_version": 2, "name": "alba"},
++    )
++
++
++def test_prepare_voice_rejects_reference_inputs_and_legacy_states() -> None:
++    runtime, backend = make_runtime()
++    legacy_state = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="english_2026-10",
++        metadata={"kind": "predefined", "name": "alba"},
++    )
++
++    for source in (
++        Path("reference.wav"),
++        "reference.wav",
++        "kyutai-tts-voices:alba-mackenna/casual",
++        (np.zeros(4, dtype=np.float32), 24_000),
++        legacy_state,
++    ):
++        with pytest.raises(RuntimeCapabilityError, match="unsupported"):
++            runtime.prepare_voice(source)
++
++    assert backend.calls == []
+
+
+ def test_synthesize_renders_one_atomic_request_and_propagates_config() -> None:
+@@ -333,8 +363,8 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
+         patch.object(PocketRuntime, "from_resolved", return_value=opened) as open_resolved,
+     ):
+         result = PocketRuntime.from_pretrained(
+-            "english_2026-04",
+-            precision="fp32",
++            "english_2026-10",
++            precision="int8",
+             cache_dir="cache",
+             offline=True,
+             refresh_catalog=True,
+@@ -347,8 +377,8 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
+
+     assert result is opened
+     install.assert_called_once_with(
+-        "english_2026-04",
+-        precision="fp32",
++        "english_2026-10",
++        precision="int8",
+         cache_dir="cache",
+         offline=True,
+         refresh_catalog=True,
+@@ -364,3 +394,13 @@ def test_from_pretrained_delegates_install_and_resolved_open() -> None:
+         offline=True,
+         progress=progress,
+     )
++
++
++def test_from_pretrained_rejects_unverified_precision_before_install() -> None:
++    with (
++        patch("pocketsynth.runtime.install_pretrained_bundle") as install,
++        pytest.raises(UnsupportedBundleError, match="only the 'int8' profile"),
++    ):
++        PocketRuntime.from_pretrained("english_2026-10", precision="fp32")  # type: ignore[arg-type]
++
++    install.assert_not_called()
+diff --git a/tests/test_upstream_parity.py b/tests/test_upstream_parity.py
+index e8c0d8e..9e55c8c 100644
+--- a/tests/test_upstream_parity.py
++++ b/tests/test_upstream_parity.py
+@@ -211,7 +211,12 @@ def test_chunk_inference_uses_padded_final_model_text_and_exact_limited_ids(
+             precision="int8",
+         )
+
+-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
++    voice = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+     chunks = list(
+         runtime.iter_chunks(
+             SynthesisSegment(id="parity", text="one two three four five"),
+@@ -255,7 +260,12 @@ def test_measure_strict_and_single_chunk_share_the_final_token_sequence(
+     assert measure.amount == len("Hello.")
+     assert backend.calls == []
+
+-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
++    voice = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+     runtime.synthesize(request, voice=voice)
+     chunks = list(runtime.iter_chunks(SynthesisSegment(id="same-text", text="hello"), voice=voice))
+
+@@ -305,7 +315,12 @@ def test_chunk_boundaries_protect_titles_quotes_decimals_and_ellipses(
+             precision="int8",
+         )
+
+-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
++    voice = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+     chunks = list(runtime.iter_chunks(SynthesisSegment(id="boundary", text=raw_text), voice=voice))
+
+     assert [chunk.text for chunk in chunks] == expected_raw_chunks
+@@ -376,7 +391,12 @@ def test_non_idempotent_replacement_is_applied_once_per_chunk_candidate(tmp_path
+             precision="int8",
+         )
+
+-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
++    voice = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+     chunks = list(
+         runtime.iter_chunks(SynthesisSegment(id="replacement", text="x x x x x"), voice=voice)
+     )
+@@ -405,7 +425,12 @@ def test_all_chunks_are_validated_before_the_first_inference(tmp_path: Path) ->
+             precision="int8",
+         )
+
+-    voice = PreparedVoice(state=object(), sample_rate=24_000, bundle_id="parity-test")
++    voice = PreparedVoice(
++        state=object(),
++        sample_rate=24_000,
++        bundle_id="parity-test",
++        metadata={"kind": "predefined", "bundle_schema_version": 2},
++    )
+     with pytest.raises(ValueError, match="single Pocket tokenization unit"):
+         list(
+             runtime.iter_chunks(
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index 6727a5d..75f80e6 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -133,7 +133,7 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
+             runtime,
+             "alba",
+             sample_rate=24000,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+             predefined_voices=("alba",),
+         )
+
+@@ -141,17 +141,18 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
+     runtime.prepare_predefined_voice.assert_called_once_with("alba")
+     runtime.prepare_voice.assert_not_called()
+     assert voice.state is state
+-    assert voice.bundle_id == "english_2026-04"
+-    assert voice.runtime_fingerprint == "english_2026-04"
++    assert voice.bundle_id == "english_2026-10"
++    assert voice.runtime_fingerprint == "english_2026-10"
+     assert voice.fingerprint is not None
+     assert voice.metadata == {
+         "kind": "predefined",
++        "bundle_schema_version": 2,
+         "name": "alba",
+         "source_revision": None,
+     }
+     assert voice.identity == {
+         "kind": "predefined",
+-        "bundle_id": "english_2026-04",
++        "bundle_id": "english_2026-10",
+         "name": "alba",
+         "source_revision": None,
+     }
+@@ -182,7 +183,7 @@ def test_path_object_matching_voice_name_remains_a_local_prompt() -> None:
+             runtime,
+             source,
+             sample_rate=24000,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+             predefined_voices=("alba",),
+         )
+
+@@ -272,7 +273,7 @@ def test_reference_voice_fingerprint_uses_canonical_audio(tmp_path: Path) -> Non
+             MagicMock(),
+             str(path),
+             sample_rate=24_000,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+         )
+
+     first = prepare(reference)
+@@ -302,19 +303,19 @@ def test_predefined_voice_fingerprint_includes_bundle_name_and_revision() -> Non
+             predefined_voices=(name,),
+         )
+
+-    first = prepare("english_2026-04", "alba", "revision-1")
+-    same = prepare("english_2026-04", "alba", "revision-1")
++    first = prepare("english_2026-10", "alba", "revision-1")
++    same = prepare("english_2026-10", "alba", "revision-1")
+     assert first.fingerprint == same.fingerprint
+     assert first.identity == same.identity
+     assert first.identity == {
+         "kind": "predefined",
+-        "bundle_id": "english_2026-04",
++        "bundle_id": "english_2026-10",
+         "name": "alba",
+         "source_revision": "revision-1",
+     }
+-    assert first.fingerprint != prepare("english_2026-04", "alba", "revision-2").fingerprint
+-    assert first.fingerprint != prepare("french_24l", "alba", "revision-1").fingerprint
+-    assert first.fingerprint != prepare("english_2026-04", "voice2", "revision-1").fingerprint
++    assert first.fingerprint != prepare("english_2026-10", "alba", "revision-2").fingerprint
++    assert first.fingerprint != prepare("french", "alba", "revision-1").fingerprint
++    assert first.fingerprint != prepare("english_2026-10", "voice2", "revision-1").fingerprint
+
+
+ def test_managed_voice_ref_resolves_before_path_detection_and_preserves_metadata(
+@@ -345,7 +346,7 @@ def test_managed_voice_ref_resolves_before_path_detection_and_preserves_metadata
+             runtime,
+             ref,
+             sample_rate=24_000,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+             managed_voice_resolver=resolver,
+         )
+
+@@ -409,7 +410,7 @@ def test_pinned_prompt_info_is_accepted_and_exposed_as_managed_identity(tmp_path
+             runtime,
+             info,
+             sample_rate=24_000,
+-            bundle_id="english_2026-04",
++            bundle_id="english_2026-10",
+             source_revision="bundle-revision",
+             managed_voice_resolver=resolver,
+         )
+diff --git a/tests/test_voicefolio_runtime.py b/tests/test_voicefolio_runtime.py
+index ae83f2c..ebfa548 100644
+--- a/tests/test_voicefolio_runtime.py
++++ b/tests/test_voicefolio_runtime.py
+@@ -1,81 +1,22 @@
+ from __future__ import annotations
+
+-import hashlib
+-import importlib
+-import json
+-import wave
+-from pathlib import Path
+-from types import SimpleNamespace
+-from typing import Any, cast
+-from unittest.mock import MagicMock, patch
++from typing import cast
++from unittest.mock import patch
+
+-from pocketsynth.runtime import PocketRuntime
+-
+-voicefolio = importlib.import_module("voicefolio")
+-
+-PROMPT_REF = "kyutai-tts-voices:fixture/casual"
++import pytest
+
++from pocketsynth.errors import RuntimeCapabilityError
++from pocketsynth.runtime import PocketRuntime
+
+-def test_runtime_prepare_voice_fetches_through_voicefolio_not_onnxvoice(tmp_path: Path) -> None:
+-    source_wav = tmp_path / "source.wav"
+-    with wave.open(str(source_wav), "wb") as handle:
+-        handle.setnchannels(1)
+-        handle.setsampwidth(2)
+-        handle.setframerate(16000)
+-        handle.writeframes(b"\x10\x00" * 256)
+-    audio = source_wav.read_bytes()
+-    catalog_path = tmp_path / "catalog.json"
+-    catalog_path.write_text(
+-        json.dumps(
+-            {
+-                "schema": 1,
+-                "kind": "voicefolio-catalog",
+-                "namespace": "kyutai-tts-voices",
+-                "voices": [
+-                    {
+-                        "id": "fixture/casual",
+-                        "dataset": "fixture",
+-                        "variant": "original",
+-                        "format": "wav",
+-                        "url": source_wav.as_uri(),
+-                        "size": len(audio),
+-                        "sha256": hashlib.sha256(audio).hexdigest(),
+-                        "source_repository": "example/voice-fixtures",
+-                        "source_revision": "fixture-revision",
+-                        "source_path": "fixture/casual.wav",
+-                        "license": "cc0-1.0",
+-                    }
+-                ],
+-            }
+-        ),
+-        encoding="utf-8",
+-    )
+-    catalog = voicefolio.Catalog.from_paths([catalog_path])
+
+-    onnx_runtime = MagicMock()
+-    onnx_runtime.prepare_voice.return_value = object()
+-    runtime = cast(Any, object.__new__(PocketRuntime))
+-    runtime.metadata = SimpleNamespace(sample_rate=24000, predefined_voices=())
+-    runtime.runtime = onnx_runtime
+-    runtime.bundle_id = "fixture-bundle"
+-    runtime.source_revision = "bundle-revision"
+-    runtime._cache_dir = tmp_path / "cache"
+-    runtime._offline = False
+-    runtime._progress = None
++def test_runtime_rejects_managed_reference_voice_before_catalog_access() -> None:
++    runtime = cast(PocketRuntime, object.__new__(PocketRuntime))
+     runtime._closed = False
+
+     with (
+-        patch("voicefolio.load_catalog", return_value=catalog),
+-        patch(
+-            "pocketsynth._onnxvoice._onnxvoice",
+-            side_effect=AssertionError("managed prompt fetch must not use OnnxVoice"),
+-        ) as onnxvoice,
++        patch("pocketsynth.runtime.fetch_voice_prompt") as fetch,
++        pytest.raises(RuntimeCapabilityError, match="reference-audio voice cloning is unsupported"),
+     ):
+-        prepared = runtime.prepare_voice(PROMPT_REF)
++        runtime.prepare_voice("kyutai-tts-voices:fixture/casual")
+
+-    assert prepared.voice_prompt is not None
+-    assert prepared.voice_prompt.ref == PROMPT_REF
+-    assert prepared.voice_prompt.sha256 == hashlib.sha256(audio).hexdigest()
+-    assert prepared.fingerprint is not None
+-    onnx_runtime.prepare_voice.assert_called_once()
+-    onnxvoice.assert_not_called()
++    fetch.assert_not_called()
