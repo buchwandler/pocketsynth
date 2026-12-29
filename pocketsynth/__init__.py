@@ -10,6 +10,7 @@ except ImportError:
     except Exception:
         __version__ = "0.0.0"
 
+from ._onnxvoice import normalize_pocket_voice_ref
 from .api_contract import REQUEST_API_VERSION, RequestApiContract, request_api_contract
 from .asset_manager import BundleAssetManager
 from .asset_progress import AssetProgressCallback, AssetProgressEvent, ConsoleAssetProgress
@@ -128,6 +129,7 @@ __all__ = [
     "discover_bundles",
     "inspect_voice_prompt",
     "list_voice_prompts",
+    "normalize_pocket_voice_ref",
     "runtime_identity",
     "request_api_contract",
     "WordTiming",

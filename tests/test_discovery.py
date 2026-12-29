@@ -22,7 +22,7 @@ def catalog_item() -> SimpleNamespace:
         ref="pocket:english_2026-10",
         aliases=("english", "en"),
         sample_rate=24_000,
-        voices=("alba",),
+        voices=("alba", "kokoro:af_heart"),
         default_voice="alba",
         artifacts=(SimpleNamespace(quality="fp16"),),
         metadata={
@@ -41,6 +41,15 @@ def catalog_item() -> SimpleNamespace:
                     "language_label": "English",
                 },
                 {"id": "unknown-voice"},
+            ],
+            "kokoro_voice_states": [
+                {
+                    "id": "kokoro:af_heart",
+                    "source": {
+                        "repository": "lineofflight/pocket-tts-kokoro-voices",
+                        "revision": "e" * 40,
+                    },
+                }
             ],
         },
     )
@@ -92,7 +101,16 @@ def test_discovered_bundle_rejects_invalid_fields(changes: dict[str, object]) ->
 
 @pytest.mark.parametrize(
     "field",
-    ["id", "gender", "language", "locale", "language_label"],
+    [
+        "id",
+        "gender",
+        "language",
+        "locale",
+        "language_label",
+        "provider",
+        "source_repository",
+        "source_revision",
+    ],
 )
 def test_discovered_voice_rejects_empty_fields(field: str) -> None:
     with pytest.raises(ValueError):
@@ -135,7 +153,7 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
         language="en",
         sample_rate=24_000,
         precisions=("int8",),
-        predefined_voices=("alba",),
+        predefined_voices=("alba", "kokoro:af_heart"),
         default_voice="alba",
         source_revision="bundle-revision",
         max_tokens=512,
@@ -148,6 +166,12 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
                 language_label="English",
             ),
             DiscoveredVoice(id="unknown-voice"),
+            DiscoveredVoice(
+                id="kokoro:af_heart",
+                provider="kokoro",
+                source_repository="lineofflight/pocket-tts-kokoro-voices",
+                source_revision="e" * 40,
+            ),
         ),
         metadata=item.metadata,
     )

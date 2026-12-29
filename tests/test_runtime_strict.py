@@ -447,7 +447,7 @@ def test_reference_voice_state_is_rejected_by_v2() -> None:
     runtime, _, backend = make_runtime()
     voice = make_voice(metadata={"kind": "reference"})
 
-    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
+    with pytest.raises(InvalidVoiceError, match="catalogued predefined voice states"):
         runtime.synthesize(
             SynthesisRequest(id="reference", text="hello"),
             voice=voice,
@@ -461,7 +461,7 @@ def test_managed_reference_voice_state_is_rejected_by_v2() -> None:
     runtime, _, backend = make_runtime()
     voice = make_voice(metadata={"kind": "managed_reference"})
 
-    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
+    with pytest.raises(InvalidVoiceError, match="catalogued predefined voice states"):
         runtime.synthesize(
             SynthesisRequest(id="managed", text="hello"),
             voice=voice,

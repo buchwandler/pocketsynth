@@ -36,9 +36,17 @@ class DiscoveredVoice:
     locale: str = "unknown"
     language_label: str = "unknown"
 
+    provider: str = "native-pocket"
+    source_repository: str | None = None
+    source_revision: str | None = None
+
     def __post_init__(self) -> None:
-        for name in ("id", "gender", "language", "locale", "language_label"):
+        for name in ("id", "gender", "language", "locale", "language_label", "provider"):
             _require_nonempty_string(getattr(self, name), name)
+        for name in ("source_repository", "source_revision"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_nonempty_string(value, name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,20 +106,40 @@ class DiscoveredBundle:
 
 
 def _voice_details(metadata: Mapping[str, Any]) -> tuple[DiscoveredVoice, ...]:
+    details: list[DiscoveredVoice] = []
     raw_details = metadata.get("voice_details", ())
-    if not isinstance(raw_details, Sequence) or isinstance(raw_details, (str, bytes)):
-        return ()
-    return tuple(
-        DiscoveredVoice(
-            id=detail["id"],
-            gender=detail.get("gender") or "unknown",
-            language=detail.get("language") or "unknown",
-            locale=detail.get("locale") or "unknown",
-            language_label=detail.get("language_label") or "unknown",
+    if isinstance(raw_details, Sequence) and not isinstance(raw_details, (str, bytes)):
+        details.extend(
+            DiscoveredVoice(
+                id=detail["id"],
+                gender=detail.get("gender") or "unknown",
+                language=detail.get("language") or "unknown",
+                locale=detail.get("locale") or "unknown",
+                language_label=detail.get("language_label") or "unknown",
+            )
+            for detail in raw_details
+            if isinstance(detail, Mapping) and isinstance(detail.get("id"), str)
         )
-        for detail in raw_details
-        if isinstance(detail, Mapping) and isinstance(detail.get("id"), str)
-    )
+
+    raw_kokoro = metadata.get("kokoro_voice_states", ())
+    if isinstance(raw_kokoro, Sequence) and not isinstance(raw_kokoro, (str, bytes)):
+        for record in raw_kokoro:
+            if not isinstance(record, Mapping) or not isinstance(record.get("id"), str):
+                continue
+            source = record.get("source")
+            details.append(
+                DiscoveredVoice(
+                    id=record["id"],
+                    provider="kokoro",
+                    source_repository=(
+                        source.get("repository") if isinstance(source, Mapping) else None
+                    ),
+                    source_revision=(
+                        source.get("revision") if isinstance(source, Mapping) else None
+                    ),
+                )
+            )
+    return tuple(details)
 
 
 def _from_catalog_item(item: Any) -> DiscoveredBundle:
@@ -120,7 +148,11 @@ def _from_catalog_item(item: Any) -> DiscoveredBundle:
     precisions = {"int8"} if isinstance(profiles, Mapping) and "int8" in profiles else set()
     raw_voices = metadata.get("predefined_voice_names")
     if isinstance(raw_voices, Sequence) and not isinstance(raw_voices, (str, bytes)):
-        predefined_voices = tuple(name for name in raw_voices if isinstance(name, str))
+        native_voices = tuple(name for name in raw_voices if isinstance(name, str))
+        predefined_voices = (
+            *native_voices,
+            *(name for name in item.voices if name not in native_voices),
+        )
     else:
         predefined_voices = tuple(item.voices)
     display_name = metadata.get("display_name") or metadata.get("name") or item.id

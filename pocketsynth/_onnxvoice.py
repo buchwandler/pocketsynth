@@ -22,7 +22,7 @@ from .errors import (
     UnsupportedBundleError,
 )
 
-_ONNXVOICE_MINIMUM_VERSION = "0.2.19"
+_ONNXVOICE_MINIMUM_VERSION = "0.2.20"
 _POCKET_BUNDLE_ID_MIGRATIONS = {
     "english_2026-04": "english_2026-10",
     "french_24l": "french",
@@ -68,6 +68,23 @@ def normalize_pocket_ref(ref: str) -> str:
         item_id = value
     migrated_id = _POCKET_BUNDLE_ID_MIGRATIONS.get(item_id, item_id)
     return f"pocket:{migrated_id}"
+
+
+def normalize_pocket_voice_ref(ref: str) -> str:
+    """Migrate a bundle-qualified Pocket voice reference to its current bundle ID."""
+    if not isinstance(ref, str) or not ref.strip():
+        raise BundleNotFoundError("Pocket voice reference must not be empty")
+    value = ref.strip()
+    if ":" not in value:
+        return value
+    system, item_id = value.split(":", 1)
+    if system.casefold() != "pocket" or not item_id:
+        return value
+    bundle_id, separator, voice_id = item_id.partition("/")
+    if not separator or not voice_id:
+        return value
+    migrated_bundle_id = _POCKET_BUNDLE_ID_MIGRATIONS.get(bundle_id, bundle_id)
+    return f"pocket:{migrated_bundle_id}/{voice_id}"
 
 
 def normalize_provider_request(

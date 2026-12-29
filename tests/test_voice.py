@@ -158,6 +158,31 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
     }
 
 
+def test_provider_qualified_kokoro_voice_uses_catalog_state_without_wav() -> None:
+    runtime = MagicMock()
+    state = object()
+    runtime.prepare_predefined_voice.return_value = state
+    with patch("pocketsynth.voice._read_pcm_wav") as read_wav:
+        voice = prepare_voice(
+            runtime,
+            "kokoro:af_heart",
+            sample_rate=24000,
+            bundle_id="english_2026-10",
+            predefined_voices=("alba", "kokoro:af_heart"),
+        )
+
+    read_wav.assert_not_called()
+    runtime.prepare_predefined_voice.assert_called_once_with("kokoro:af_heart")
+    runtime.prepare_voice.assert_not_called()
+    assert voice.state is state
+    assert voice.identity == {
+        "kind": "predefined",
+        "bundle_id": "english_2026-10",
+        "name": "kokoro:af_heart",
+        "source_revision": None,
+    }
+
+
 def test_unknown_bare_name_reports_bundle_voices_before_wav_read() -> None:
     runtime = MagicMock()
     with (

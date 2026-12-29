@@ -11,6 +11,7 @@ from pocketsynth._onnxvoice import (
     ResolvedPocketBundle,
     _call,
     normalize_pocket_ref,
+    normalize_pocket_voice_ref,
     normalize_provider_request,
     open_installed_bundle,
 )
@@ -32,10 +33,22 @@ from tests.fakes import FakeBundleMetadata
 
 def test_normalize_pocket_ref():
     assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-10"
+    assert normalize_pocket_ref("pocket:english_2026-10") == "pocket:english_2026-10"
     assert normalize_pocket_ref("pocket:german") == "pocket:german"
     assert normalize_pocket_ref("french_24l") == "pocket:french"
     with pytest.raises(BundleNotFoundError):
         normalize_pocket_ref("piper:en_US-lessac-medium")
+
+
+@pytest.mark.parametrize(
+    "voice_id",
+    ("alba", "azelma", "cosette", "eponine", "fantine", "javert", "jean", "marius"),
+)
+def test_normalize_april_native_voice_refs(voice_id: str) -> None:
+    old_ref = f"pocket:english_2026-04/{voice_id}"
+    new_ref = f"pocket:english_2026-10/{voice_id}"
+    assert normalize_pocket_voice_ref(old_ref) == new_ref
+    assert normalize_pocket_voice_ref(new_ref) == new_ref
 
 
 def test_provider_default_is_cpu():
@@ -221,6 +234,7 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
     cache_dir = tmp_path / "onnxvoice-cache"
     progress = MagicMock()
     adapter = MagicMock()
+    adapter.predefined_voices = ("alba", "kokoro:af_heart")
     state = object()
     adapter.prepare_predefined_voice.return_value = state
     with (
@@ -265,7 +279,7 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
             offline=True,
             refresh=True,
         )
-    assert runtime.predefined_voices == ("alba",)
+    assert runtime.predefined_voices == ("alba", "kokoro:af_heart")
     assert runtime.metadata.default_temperature == 0.4
     open_runtime.assert_called_once_with(
         resolved,
@@ -275,8 +289,11 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
         cache_dir=cache_dir,
         offline=True,
     )
-    voice = runtime.prepare_voice("alba")
-    adapter.prepare_predefined_voice.assert_called_once_with("alba")
+    voice = runtime.prepare_voice("pocket:english_2026-04/alba")
+    canonical_voice = runtime.prepare_voice("pocket:english_2026-10/alba")
+    assert canonical_voice.metadata == voice.metadata
+    assert adapter.prepare_predefined_voice.call_count == 2
+    adapter.prepare_predefined_voice.assert_called_with("alba")
     adapter.prepare_voice.assert_not_called()
     assert voice.state is state
     assert voice.metadata == {

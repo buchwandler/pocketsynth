@@ -13,7 +13,7 @@ authors = [{name = "Pocketsynth contributors"}]
 dependencies = [
   "numpy>=1.23",
   "sentencepiece>=0.2,<0.3",
-  "onnxvoice>=0.2.19,<0.3",
+  "onnxvoice>=0.2.20,<0.3",
   "voicefolio>=0.1.1,<0.2",
   "phrasplit>=0.3.4,<0.4",
 ]
@@ -31,8 +31,8 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 [project.optional-dependencies]
-cpu = ["onnxvoice[cpu,pocket]>=0.2.19,<0.3"]
-gpu = ["onnxvoice[gpu,pocket]>=0.2.19,<0.3"]
+cpu = ["onnxvoice[cpu,pocket]>=0.2.20,<0.3"]
+gpu = ["onnxvoice[gpu,pocket]>=0.2.20,<0.3"]
 playback = ["sounddevice>=0.5,<0.6"]
 dev = [
   "pytest>=8",

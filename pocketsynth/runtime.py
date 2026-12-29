@@ -13,6 +13,7 @@ from ._onnxvoice import (
     ResolvedPocketBundle,
     _call,
     install_pretrained_bundle,
+    normalize_pocket_voice_ref,
     open_installed_bundle,
     open_local_bundle,
     runtime_diagnostics,
@@ -242,7 +243,7 @@ class PocketRuntime:
 
     @property
     def predefined_voices(self) -> tuple[str, ...]:
-        return self.metadata.predefined_voices
+        return tuple(getattr(self.runtime, "predefined_voices", self.metadata.predefined_voices))
 
     def list_voice_prompts(
         self,
@@ -308,9 +309,20 @@ class PocketRuntime:
 
     def prepare_voice(self, source: Any) -> PreparedVoice:
         self._ensure_open()
+        if isinstance(source, str) and source.casefold().startswith("pocket:"):
+            normalized = normalize_pocket_voice_ref(source)
+            item_id = normalized.partition(":")[2]
+            bundle_id, separator, voice_id = item_id.partition("/")
+            if separator:
+                if bundle_id != self.bundle_id:
+                    raise VoicePromptError(
+                        f"Pocket voice reference targets {bundle_id!r}, but the active bundle is "
+                        f"{self.bundle_id!r}"
+                    )
+                source = voice_id
         if isinstance(source, PreparedVoice) and not self._is_v2_predefined_voice_state(source):
             raise RuntimeCapabilityError(
-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
                 "and reference-audio voice states are unsupported."
             )
         if isinstance(source, (Path, tuple, VoicePromptInfo)) or (
@@ -319,7 +331,7 @@ class PocketRuntime:
         ):
             raise RuntimeCapabilityError(
                 "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported. "
-                "Use a bundle-declared predefined native voice state."
+                "Use a catalogued predefined voice state."
             )
 
         def load_voice() -> PreparedVoice:
@@ -339,7 +351,7 @@ class PocketRuntime:
             voice = load_voice()
         if not self._is_v2_predefined_voice_state(voice):
             raise RuntimeCapabilityError(
-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
                 "and reference-audio voice states are unsupported."
             )
         voice.validate_compatible(
@@ -374,7 +386,7 @@ class PocketRuntime:
             raise InvalidVoiceError("voice must be a PreparedVoice")
         if not self._is_v2_predefined_voice_state(voice):
             raise InvalidVoiceError(
-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
                 "and reference-audio voice states are unsupported."
             )
         try:
@@ -525,7 +537,7 @@ class PocketRuntime:
             raise InvalidVoiceError("voice must be a PreparedVoice")
         if not self._is_v2_predefined_voice_state(voice):
             raise InvalidVoiceError(
-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
                 "and reference-audio voice states are unsupported."
             )
         try:
@@ -614,7 +626,7 @@ class PocketRuntime:
             raise InvalidVoiceError("voice must be a PreparedVoice")
         if not self._is_v2_predefined_voice_state(voice):
             raise InvalidVoiceError(
-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
+                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
                 "and reference-audio voice states are unsupported."
             )
         try:
