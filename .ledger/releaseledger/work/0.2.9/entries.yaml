@@ -1,0 +1,52 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: 0.2.9
+git_base_ref: b570db6be8d51cda5a26ff516074468cb4f54943
+git_base_sha: b570db6be8d51cda5a26ff516074468cb4f54943
+git_head_ref: 9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+git_head_sha: 9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+git_object_format: sha1
+include_merges: nontrivial
+entries:
+  - kind: added
+    summary: "Added discovery and on-demand preparation of catalogued Kokoro voices with provider and source metadata"
+    status: accepted
+    source_refs:
+      - git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+    paths:
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - README.md
+      - pocketsynth/__init__.py
+      - pocketsynth/_onnxvoice.py
+      - pocketsynth/discovery.py
+      - pocketsynth/runtime.py
+      - pyproject.toml
+      - tests/test_discovery.py
+      - tests/test_onnxvoice_boundary.py
+      - tests/test_package_boundary.py
+      - tests/test_runtime_strict.py
+      - tests/test_voice.py
+    sources:
+      - git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+    prs: []
+    issues: []
+    contributors:
+      - "@holgern"
+  - kind: added
+    summary: "Added normalization of saved bundle-qualified Pocket voice references and preparation against the active bundle"
+    status: accepted
+    paths:
+      - pocketsynth/_onnxvoice.py
+      - pocketsynth/runtime.py
+    sources:
+      - git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+  - kind: changed
+    summary: "Changed the minimum requirement to OnnxVoice 0.2.20 or newer within the 0.2.x series"
+    status: accepted
+    paths:
+      - pyproject.toml
+    sources:
+      - git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd

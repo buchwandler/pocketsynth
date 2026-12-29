@@ -1,0 +1,38 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "additions": 174,
+      "deletions": 42,
+      "patch_file": "9ac10936de01c59b0fe6b1b1aba7a977d1e167bd.patch",
+      "patch_sha256": "6ac852396182533fb61e5019297a69dfe9518577b00ee2f7e9274f227f169ae3",
+      "paths": [
+        ".github/workflows/python-publish.yml",
+        ".github/workflows/tests.yml",
+        "README.md",
+        "pocketsynth/__init__.py",
+        "pocketsynth/_onnxvoice.py",
+        "pocketsynth/discovery.py",
+        "pocketsynth/runtime.py",
+        "pyproject.toml",
+        "tests/test_discovery.py",
+        "tests/test_onnxvoice_boundary.py",
+        "tests/test_package_boundary.py",
+        "tests/test_runtime_strict.py",
+        "tests/test_voice.py"
+      ],
+      "sha": "9ac10936de01c59b0fe6b1b1aba7a977d1e167bd",
+      "short_sha": "9ac1093",
+      "source_ref": "git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd"
+    }
+  ],
+  "git_base_ref": "b570db6be8d51cda5a26ff516074468cb4f54943",
+  "git_base_sha": "b570db6be8d51cda5a26ff516074468cb4f54943",
+  "git_head_ref": "9ac10936de01c59b0fe6b1b1aba7a977d1e167bd",
+  "git_head_sha": "9ac10936de01c59b0fe6b1b1aba7a977d1e167bd",
+  "git_object_format": "sha1",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "0.2.9",
+  "schema_version": 1
+}

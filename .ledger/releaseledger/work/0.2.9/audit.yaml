@@ -1,0 +1,41 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 1
+release_version: 0.2.9
+git_base_ref: v0.2.8
+git_base_sha: b570db6be8d51cda5a26ff516074468cb4f54943
+git_head_ref: HEAD
+git_head_sha: 9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+git_range: b570db6be8d51cda5a26ff516074468cb4f54943..9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+commit_count: 1
+rows:
+  - sha: 9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+    source_ref: git:9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+    short_sha: 9ac1093
+    changed_paths:
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - README.md
+      - pocketsynth/__init__.py
+      - pocketsynth/_onnxvoice.py
+      - pocketsynth/discovery.py
+      - pocketsynth/runtime.py
+      - pyproject.toml
+      - tests/test_discovery.py
+      - tests/test_onnxvoice_boundary.py
+      - tests/test_package_boundary.py
+      - tests/test_runtime_strict.py
+      - tests/test_voice.py
+    stats:
+      files_changed: 13
+      insertions: 174
+      deletions: 42
+    inspected: false
+    inspected_paths: []
+    observed_behavior: ""
+    public_impact: unknown
+    decision: needs_review
+    stale: false
+    evidence_subject: "feat: add kokoro voices for pocket"

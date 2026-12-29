@@ -102,7 +102,6 @@ Prepared native voices can be reused on a compatible bundle and source revision.
 
 `discover_bundles()` returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model. OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`.
 
-
 `normalize_pocket_voice_ref(ref)` migrates bundle-qualified saved voice IDs, including `pocket:english_2026-04/<name>` to `pocket:english_2026-10/<name>`, and is idempotent. `PocketRuntime.prepare_voice()` accepts the old or canonical form only when it resolves to the active bundle, then loads the current catalogued state. It never reuses April state bytes. PocketSynth has no persisted settings store, so a consuming application should persist the normalized ID after target preparation succeeds.
 For Pocket v2, `DiscoveredBundle.predefined_voices` keeps the native names and adds provider-qualified Kokoro IDs such as `kokoro:af_heart`. `DiscoveredVoice.provider` identifies `native-pocket` or `kokoro`; Kokoro records also expose their pinned source repository and revision. Discovery is catalog-only and does not claim that a voice state is installed. `prepare_voice()` resolves and verifies the state on demand, and offline cache misses remain errors.
 To inspect supported bundle and voice inputs:

@@ -2,14 +2,14 @@ schema_version: 1
 object_type: commit_audit_sheet
 versioning:
   schema_version: 1
-  revision: 3
+  revision: 5
 release_version: 0.2.8
 git_base_ref: v0.2.7
 git_base_sha: cda5ce32d2cc38ab5da2612f1a8e59b19d79cc11
-git_head_ref: HEAD
-git_head_sha: 2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
-git_range: cda5ce32d2cc38ab5da2612f1a8e59b19d79cc11..2c4a2dd10c3da0147d72586dbbe0bc37a1eab203
-commit_count: 2
+git_head_ref: v0.2.8
+git_head_sha: b570db6be8d51cda5a26ff516074468cb4f54943
+git_range: cda5ce32d2cc38ab5da2612f1a8e59b19d79cc11..b570db6be8d51cda5a26ff516074468cb4f54943
+commit_count: 3
 rows:
   - sha: 94ae50d47b84999a8aa66a225d7b66cb473a858e
     source_ref: git:94ae50d47b84999a8aa66a225d7b66cb473a858e
@@ -103,3 +103,53 @@ rows:
     evidence_subject: "feat: update onnx models to 10.2026"
     target_entry_id: entry-0001
     notes: Multiple user-facing changes share one commit.
+  - sha: b570db6be8d51cda5a26ff516074468cb4f54943
+    source_ref: git:b570db6be8d51cda5a26ff516074468cb4f54943
+    short_sha: b570db6
+    changed_paths:
+      - .ledger/releaseledger/data/ledgers/main/events/events.jsonl
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/audit/commit-audit.yaml
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0001.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0002.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0003.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0004.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/release.md
+      - .ledger/releaseledger/work/0.2.8/audit-decisions.yaml
+      - .ledger/releaseledger/work/0.2.8/audit.yaml
+      - .ledger/releaseledger/work/0.2.8/entries.yaml
+      - .ledger/releaseledger/work/0.2.8/evidence/2c4a2dd10c3da0147d72586dbbe0bc37a1eab203.patch
+      - .ledger/releaseledger/work/0.2.8/evidence/94ae50d47b84999a8aa66a225d7b66cb473a858e.patch
+      - .ledger/releaseledger/work/0.2.8/evidence/manifest.json
+      - .ledger/releaseledger/work/0.2.8/range.json
+      - docs/changelog.md
+      - tests/wheel_api_smoke.py
+    stats:
+      files_changed: 16
+      insertions: 3806
+      deletions: 2
+    inspected: true
+    inspected_paths:
+      - .ledger/releaseledger/data/ledgers/main/events/events.jsonl
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/audit/commit-audit.yaml
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0001.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0002.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0003.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/entries/entry-0004.md
+      - .ledger/releaseledger/data/ledgers/main/releases/0.2.8/release.md
+      - .ledger/releaseledger/work/0.2.8/audit-decisions.yaml
+      - .ledger/releaseledger/work/0.2.8/audit.yaml
+      - .ledger/releaseledger/work/0.2.8/entries.yaml
+      - .ledger/releaseledger/work/0.2.8/evidence/2c4a2dd10c3da0147d72586dbbe0bc37a1eab203.patch
+      - .ledger/releaseledger/work/0.2.8/evidence/94ae50d47b84999a8aa66a225d7b66cb473a858e.patch
+      - .ledger/releaseledger/work/0.2.8/evidence/manifest.json
+      - .ledger/releaseledger/work/0.2.8/range.json
+      - docs/changelog.md
+      - tests/wheel_api_smoke.py
+    observed_behavior:
+      Adds the existing 0.2.8 release notes and updates wheel smoke
+      assertions for request API version 2; no additional product behavior
+    public_impact: internal
+    decision: internal
+    stale: false
+    evidence_subject: "doc: changelog"
+    notes: ""

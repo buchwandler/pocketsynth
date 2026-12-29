@@ -1,0 +1,24 @@
+rows:
+  - sha: 9ac10936de01c59b0fe6b1b1aba7a977d1e167bd
+    inspected: true
+    inspected_paths:
+      - .github/workflows/python-publish.yml
+      - .github/workflows/tests.yml
+      - README.md
+      - pocketsynth/__init__.py
+      - pocketsynth/_onnxvoice.py
+      - pocketsynth/discovery.py
+      - pocketsynth/runtime.py
+      - pyproject.toml
+      - tests/test_discovery.py
+      - tests/test_onnxvoice_boundary.py
+      - tests/test_package_boundary.py
+      - tests/test_runtime_strict.py
+      - tests/test_voice.py
+    observed_behavior: "Catalog discovery and runtime preparation support Kokoro voice states; saved bundle-qualified voice IDs can be normalized and prepared; OnnxVoice minimum is 0.2.20"
+    public_impact: public
+    decision: accepted
+    target_entry_key: null
+    target_entry_id: null
+    notes: ""
+    stale: false

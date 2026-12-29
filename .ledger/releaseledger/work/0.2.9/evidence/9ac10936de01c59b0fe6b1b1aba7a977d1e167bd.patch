@@ -1,0 +1,550 @@
+ .github/workflows/python-publish.yml |  2 +-
+ .github/workflows/tests.yml          |  2 +-
+ README.md                            |  3 ++
+ pocketsynth/__init__.py              |  2 ++
+ pocketsynth/_onnxvoice.py            | 19 +++++++++++-
+ pocketsynth/discovery.py             | 60 +++++++++++++++++++++++++++---------
+ pocketsynth/runtime.py               | 26 +++++++++++-----
+ pyproject.toml                       |  6 ++--
+ tests/test_discovery.py              | 30 ++++++++++++++++--
+ tests/test_onnxvoice_boundary.py     | 23 ++++++++++++--
+ tests/test_package_boundary.py       | 14 ++++-----
+ tests/test_runtime_strict.py         |  4 +--
+ tests/test_voice.py                  | 25 +++++++++++++++
+ 13 files changed, 174 insertions(+), 42 deletions(-)
+
+diff --git a/.github/workflows/python-publish.yml b/.github/workflows/python-publish.yml
+index 634712a..a129f90 100644
+--- a/.github/workflows/python-publish.yml
++++ b/.github/workflows/python-publish.yml
+@@ -101,7 +101,7 @@ jobs:
+               ]
+               assert onnxvoice_requirements
+               assert all(
+-                  has_minimum([requirement], "onnxvoice", "0.2.19")
++                  has_minimum([requirement], "onnxvoice", "0.2.20")
+                   for requirement in onnxvoice_requirements
+               )
+               assert all(
+diff --git a/.github/workflows/tests.yml b/.github/workflows/tests.yml
+index 49bdfa7..0e1432b 100644
+--- a/.github/workflows/tests.yml
++++ b/.github/workflows/tests.yml
+@@ -68,7 +68,7 @@ jobs:
+     runs-on: ubuntu-latest
+     strategy:
+       matrix:
+-        onnxvoice-version: ["0.2.19"]
++        onnxvoice-version: ["0.2.20"]
+     steps:
+     - uses: actions/checkout@v4
+     - name: Setup Python
+diff --git a/README.md b/README.md
+index 6a1428e..4c13f87 100644
+--- a/README.md
++++ b/README.md
+@@ -102,6 +102,9 @@ Prepared native voices can be reused on a compatible bundle and source revision.
+
+ `discover_bundles()` returns PocketSynth-owned `DiscoveredBundle` and `DiscoveredVoice` records without installing or opening a bundle. `runtime_identity(bundle)` reports `engine_version`, `runtime_revision`, `request_api_version`, `catalog_revision`, and `bundle_revision` without opening a model. OnnxVoice does not expose a separate catalog revision, so `catalog_revision` is `None`.
+
++
++`normalize_pocket_voice_ref(ref)` migrates bundle-qualified saved voice IDs, including `pocket:english_2026-04/<name>` to `pocket:english_2026-10/<name>`, and is idempotent. `PocketRuntime.prepare_voice()` accepts the old or canonical form only when it resolves to the active bundle, then loads the current catalogued state. It never reuses April state bytes. PocketSynth has no persisted settings store, so a consuming application should persist the normalized ID after target preparation succeeds.
++For Pocket v2, `DiscoveredBundle.predefined_voices` keeps the native names and adds provider-qualified Kokoro IDs such as `kokoro:af_heart`. `DiscoveredVoice.provider` identifies `native-pocket` or `kokoro`; Kokoro records also expose their pinned source repository and revision. Discovery is catalog-only and does not claim that a voice state is installed. `prepare_voice()` resolves and verifies the state on demand, and offline cache misses remain errors.
+ To inspect supported bundle and voice inputs:
+
+ ```bash
+diff --git a/pocketsynth/__init__.py b/pocketsynth/__init__.py
+index f024703..8fb7683 100644
+--- a/pocketsynth/__init__.py
++++ b/pocketsynth/__init__.py
+@@ -10,6 +10,7 @@ except ImportError:
+     except Exception:
+         __version__ = "0.0.0"
+
++from ._onnxvoice import normalize_pocket_voice_ref
+ from .api_contract import REQUEST_API_VERSION, RequestApiContract, request_api_contract
+ from .asset_manager import BundleAssetManager
+ from .asset_progress import AssetProgressCallback, AssetProgressEvent, ConsoleAssetProgress
+@@ -128,6 +129,7 @@ __all__ = [
+     "discover_bundles",
+     "inspect_voice_prompt",
+     "list_voice_prompts",
++    "normalize_pocket_voice_ref",
+     "runtime_identity",
+     "request_api_contract",
+     "WordTiming",
+diff --git a/pocketsynth/_onnxvoice.py b/pocketsynth/_onnxvoice.py
+index 987f2db..9f00a31 100644
+--- a/pocketsynth/_onnxvoice.py
++++ b/pocketsynth/_onnxvoice.py
+@@ -22,7 +22,7 @@ from .errors import (
+     UnsupportedBundleError,
+ )
+
+-_ONNXVOICE_MINIMUM_VERSION = "0.2.19"
++_ONNXVOICE_MINIMUM_VERSION = "0.2.20"
+ _POCKET_BUNDLE_ID_MIGRATIONS = {
+     "english_2026-04": "english_2026-10",
+     "french_24l": "french",
+@@ -70,6 +70,23 @@ def normalize_pocket_ref(ref: str) -> str:
+     return f"pocket:{migrated_id}"
+
+
++def normalize_pocket_voice_ref(ref: str) -> str:
++    """Migrate a bundle-qualified Pocket voice reference to its current bundle ID."""
++    if not isinstance(ref, str) or not ref.strip():
++        raise BundleNotFoundError("Pocket voice reference must not be empty")
++    value = ref.strip()
++    if ":" not in value:
++        return value
++    system, item_id = value.split(":", 1)
++    if system.casefold() != "pocket" or not item_id:
++        return value
++    bundle_id, separator, voice_id = item_id.partition("/")
++    if not separator or not voice_id:
++        return value
++    migrated_bundle_id = _POCKET_BUNDLE_ID_MIGRATIONS.get(bundle_id, bundle_id)
++    return f"pocket:{migrated_bundle_id}/{voice_id}"
++
++
+ def normalize_provider_request(
+     providers: Sequence[Any] | str | None,
+     provider_options: Mapping[str, Any] | None,
+diff --git a/pocketsynth/discovery.py b/pocketsynth/discovery.py
+index 7ee6627..1fc79fb 100644
+--- a/pocketsynth/discovery.py
++++ b/pocketsynth/discovery.py
+@@ -36,9 +36,17 @@ class DiscoveredVoice:
+     locale: str = "unknown"
+     language_label: str = "unknown"
+
++    provider: str = "native-pocket"
++    source_repository: str | None = None
++    source_revision: str | None = None
++
+     def __post_init__(self) -> None:
+-        for name in ("id", "gender", "language", "locale", "language_label"):
++        for name in ("id", "gender", "language", "locale", "language_label", "provider"):
+             _require_nonempty_string(getattr(self, name), name)
++        for name in ("source_repository", "source_revision"):
++            value = getattr(self, name)
++            if value is not None:
++                _require_nonempty_string(value, name)
+
+
+ @dataclass(frozen=True, slots=True)
+@@ -98,20 +106,40 @@ class DiscoveredBundle:
+
+
+ def _voice_details(metadata: Mapping[str, Any]) -> tuple[DiscoveredVoice, ...]:
++    details: list[DiscoveredVoice] = []
+     raw_details = metadata.get("voice_details", ())
+-    if not isinstance(raw_details, Sequence) or isinstance(raw_details, (str, bytes)):
+-        return ()
+-    return tuple(
+-        DiscoveredVoice(
+-            id=detail["id"],
+-            gender=detail.get("gender") or "unknown",
+-            language=detail.get("language") or "unknown",
+-            locale=detail.get("locale") or "unknown",
+-            language_label=detail.get("language_label") or "unknown",
++    if isinstance(raw_details, Sequence) and not isinstance(raw_details, (str, bytes)):
++        details.extend(
++            DiscoveredVoice(
++                id=detail["id"],
++                gender=detail.get("gender") or "unknown",
++                language=detail.get("language") or "unknown",
++                locale=detail.get("locale") or "unknown",
++                language_label=detail.get("language_label") or "unknown",
++            )
++            for detail in raw_details
++            if isinstance(detail, Mapping) and isinstance(detail.get("id"), str)
+         )
+-        for detail in raw_details
+-        if isinstance(detail, Mapping) and isinstance(detail.get("id"), str)
+-    )
++
++    raw_kokoro = metadata.get("kokoro_voice_states", ())
++    if isinstance(raw_kokoro, Sequence) and not isinstance(raw_kokoro, (str, bytes)):
++        for record in raw_kokoro:
++            if not isinstance(record, Mapping) or not isinstance(record.get("id"), str):
++                continue
++            source = record.get("source")
++            details.append(
++                DiscoveredVoice(
++                    id=record["id"],
++                    provider="kokoro",
++                    source_repository=(
++                        source.get("repository") if isinstance(source, Mapping) else None
++                    ),
++                    source_revision=(
++                        source.get("revision") if isinstance(source, Mapping) else None
++                    ),
++                )
++            )
++    return tuple(details)
+
+
+ def _from_catalog_item(item: Any) -> DiscoveredBundle:
+@@ -120,7 +148,11 @@ def _from_catalog_item(item: Any) -> DiscoveredBundle:
+     precisions = {"int8"} if isinstance(profiles, Mapping) and "int8" in profiles else set()
+     raw_voices = metadata.get("predefined_voice_names")
+     if isinstance(raw_voices, Sequence) and not isinstance(raw_voices, (str, bytes)):
+-        predefined_voices = tuple(name for name in raw_voices if isinstance(name, str))
++        native_voices = tuple(name for name in raw_voices if isinstance(name, str))
++        predefined_voices = (
++            *native_voices,
++            *(name for name in item.voices if name not in native_voices),
++        )
+     else:
+         predefined_voices = tuple(item.voices)
+     display_name = metadata.get("display_name") or metadata.get("name") or item.id
+diff --git a/pocketsynth/runtime.py b/pocketsynth/runtime.py
+index 6b96733..e841bef 100644
+--- a/pocketsynth/runtime.py
++++ b/pocketsynth/runtime.py
+@@ -13,6 +13,7 @@ from ._onnxvoice import (
+     ResolvedPocketBundle,
+     _call,
+     install_pretrained_bundle,
++    normalize_pocket_voice_ref,
+     open_installed_bundle,
+     open_local_bundle,
+     runtime_diagnostics,
+@@ -242,7 +243,7 @@ class PocketRuntime:
+
+     @property
+     def predefined_voices(self) -> tuple[str, ...]:
+-        return self.metadata.predefined_voices
++        return tuple(getattr(self.runtime, "predefined_voices", self.metadata.predefined_voices))
+
+     def list_voice_prompts(
+         self,
+@@ -308,9 +309,20 @@ class PocketRuntime:
+
+     def prepare_voice(self, source: Any) -> PreparedVoice:
+         self._ensure_open()
++        if isinstance(source, str) and source.casefold().startswith("pocket:"):
++            normalized = normalize_pocket_voice_ref(source)
++            item_id = normalized.partition(":")[2]
++            bundle_id, separator, voice_id = item_id.partition("/")
++            if separator:
++                if bundle_id != self.bundle_id:
++                    raise VoicePromptError(
++                        f"Pocket voice reference targets {bundle_id!r}, but the active bundle is "
++                        f"{self.bundle_id!r}"
++                    )
++                source = voice_id
+         if isinstance(source, PreparedVoice) and not self._is_v2_predefined_voice_state(source):
+             raise RuntimeCapabilityError(
+-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
+                 "and reference-audio voice states are unsupported."
+             )
+         if isinstance(source, (Path, tuple, VoicePromptInfo)) or (
+@@ -319,7 +331,7 @@ class PocketRuntime:
+         ):
+             raise RuntimeCapabilityError(
+                 "Pocket ONNX v2 has no Mimi encoder; reference-audio voice cloning is unsupported. "
+-                "Use a bundle-declared predefined native voice state."
++                "Use a catalogued predefined voice state."
+             )
+
+         def load_voice() -> PreparedVoice:
+@@ -339,7 +351,7 @@ class PocketRuntime:
+             voice = load_voice()
+         if not self._is_v2_predefined_voice_state(voice):
+             raise RuntimeCapabilityError(
+-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
+                 "and reference-audio voice states are unsupported."
+             )
+         voice.validate_compatible(
+@@ -374,7 +386,7 @@ class PocketRuntime:
+             raise InvalidVoiceError("voice must be a PreparedVoice")
+         if not self._is_v2_predefined_voice_state(voice):
+             raise InvalidVoiceError(
+-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
+                 "and reference-audio voice states are unsupported."
+             )
+         try:
+@@ -525,7 +537,7 @@ class PocketRuntime:
+             raise InvalidVoiceError("voice must be a PreparedVoice")
+         if not self._is_v2_predefined_voice_state(voice):
+             raise InvalidVoiceError(
+-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
+                 "and reference-audio voice states are unsupported."
+             )
+         try:
+@@ -614,7 +626,7 @@ class PocketRuntime:
+             raise InvalidVoiceError("voice must be a PreparedVoice")
+         if not self._is_v2_predefined_voice_state(voice):
+             raise InvalidVoiceError(
+-                "Pocket ONNX v2 accepts only native predefined voice states; legacy embedding-based "
++                "Pocket ONNX v2 accepts only catalogued predefined voice states; legacy embedding-based "
+                 "and reference-audio voice states are unsupported."
+             )
+         try:
+diff --git a/pyproject.toml b/pyproject.toml
+index 7c3ab40..6f66999 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -13,7 +13,7 @@ authors = [{name = "Pocketsynth contributors"}]
+ dependencies = [
+   "numpy>=1.23",
+   "sentencepiece>=0.2,<0.3",
+-  "onnxvoice>=0.2.19,<0.3",
++  "onnxvoice>=0.2.20,<0.3",
+   "voicefolio>=0.1.1,<0.2",
+   "phrasplit>=0.3.4,<0.4",
+ ]
+@@ -31,8 +31,8 @@ classifiers = [
+   "Topic :: Multimedia :: Sound/Audio :: Speech",
+ ]
+ [project.optional-dependencies]
+-cpu = ["onnxvoice[cpu,pocket]>=0.2.19,<0.3"]
+-gpu = ["onnxvoice[gpu,pocket]>=0.2.19,<0.3"]
++cpu = ["onnxvoice[cpu,pocket]>=0.2.20,<0.3"]
++gpu = ["onnxvoice[gpu,pocket]>=0.2.20,<0.3"]
+ playback = ["sounddevice>=0.5,<0.6"]
+ dev = [
+   "pytest>=8",
+diff --git a/tests/test_discovery.py b/tests/test_discovery.py
+index 3475000..a35f4e6 100644
+--- a/tests/test_discovery.py
++++ b/tests/test_discovery.py
+@@ -22,7 +22,7 @@ def catalog_item() -> SimpleNamespace:
+         ref="pocket:english_2026-10",
+         aliases=("english", "en"),
+         sample_rate=24_000,
+-        voices=("alba",),
++        voices=("alba", "kokoro:af_heart"),
+         default_voice="alba",
+         artifacts=(SimpleNamespace(quality="fp16"),),
+         metadata={
+@@ -42,6 +42,15 @@ def catalog_item() -> SimpleNamespace:
+                 },
+                 {"id": "unknown-voice"},
+             ],
++            "kokoro_voice_states": [
++                {
++                    "id": "kokoro:af_heart",
++                    "source": {
++                        "repository": "lineofflight/pocket-tts-kokoro-voices",
++                        "revision": "e" * 40,
++                    },
++                }
++            ],
+         },
+     )
+
+@@ -92,7 +101,16 @@ def test_discovered_bundle_rejects_invalid_fields(changes: dict[str, object]) ->
+
+ @pytest.mark.parametrize(
+     "field",
+-    ["id", "gender", "language", "locale", "language_label"],
++    [
++        "id",
++        "gender",
++        "language",
++        "locale",
++        "language_label",
++        "provider",
++        "source_repository",
++        "source_revision",
++    ],
+ )
+ def test_discovered_voice_rejects_empty_fields(field: str) -> None:
+     with pytest.raises(ValueError):
+@@ -135,7 +153,7 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
+         language="en",
+         sample_rate=24_000,
+         precisions=("int8",),
+-        predefined_voices=("alba",),
++        predefined_voices=("alba", "kokoro:af_heart"),
+         default_voice="alba",
+         source_revision="bundle-revision",
+         max_tokens=512,
+@@ -148,6 +166,12 @@ def test_discover_bundles_returns_normalized_pocketsynth_owned_metadata(tmp_path
+                 language_label="English",
+             ),
+             DiscoveredVoice(id="unknown-voice"),
++            DiscoveredVoice(
++                id="kokoro:af_heart",
++                provider="kokoro",
++                source_repository="lineofflight/pocket-tts-kokoro-voices",
++                source_revision="e" * 40,
++            ),
+         ),
+         metadata=item.metadata,
+     )
+diff --git a/tests/test_onnxvoice_boundary.py b/tests/test_onnxvoice_boundary.py
+index 2473049..17d339f 100644
+--- a/tests/test_onnxvoice_boundary.py
++++ b/tests/test_onnxvoice_boundary.py
+@@ -11,6 +11,7 @@ from pocketsynth._onnxvoice import (
+     ResolvedPocketBundle,
+     _call,
+     normalize_pocket_ref,
++    normalize_pocket_voice_ref,
+     normalize_provider_request,
+     open_installed_bundle,
+ )
+@@ -32,12 +33,24 @@ from tests.fakes import FakeBundleMetadata
+
+ def test_normalize_pocket_ref():
+     assert normalize_pocket_ref("english_2026-04") == "pocket:english_2026-10"
++    assert normalize_pocket_ref("pocket:english_2026-10") == "pocket:english_2026-10"
+     assert normalize_pocket_ref("pocket:german") == "pocket:german"
+     assert normalize_pocket_ref("french_24l") == "pocket:french"
+     with pytest.raises(BundleNotFoundError):
+         normalize_pocket_ref("piper:en_US-lessac-medium")
+
+
++@pytest.mark.parametrize(
++    "voice_id",
++    ("alba", "azelma", "cosette", "eponine", "fantine", "javert", "jean", "marius"),
++)
++def test_normalize_april_native_voice_refs(voice_id: str) -> None:
++    old_ref = f"pocket:english_2026-04/{voice_id}"
++    new_ref = f"pocket:english_2026-10/{voice_id}"
++    assert normalize_pocket_voice_ref(old_ref) == new_ref
++    assert normalize_pocket_voice_ref(new_ref) == new_ref
++
++
+ def test_provider_default_is_cpu():
+     providers, options = normalize_provider_request(None, None)
+     assert providers == "CPUExecutionProvider"
+@@ -221,6 +234,7 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
+     cache_dir = tmp_path / "onnxvoice-cache"
+     progress = MagicMock()
+     adapter = MagicMock()
++    adapter.predefined_voices = ("alba", "kokoro:af_heart")
+     state = object()
+     adapter.prepare_predefined_voice.return_value = state
+     with (
+@@ -265,7 +279,7 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
+             offline=True,
+             refresh=True,
+         )
+-    assert runtime.predefined_voices == ("alba",)
++    assert runtime.predefined_voices == ("alba", "kokoro:af_heart")
+     assert runtime.metadata.default_temperature == 0.4
+     open_runtime.assert_called_once_with(
+         resolved,
+@@ -275,8 +289,11 @@ def test_managed_bundle_catalog_voice_names_reach_runtime(tmp_path: Path) -> Non
+         cache_dir=cache_dir,
+         offline=True,
+     )
+-    voice = runtime.prepare_voice("alba")
+-    adapter.prepare_predefined_voice.assert_called_once_with("alba")
++    voice = runtime.prepare_voice("pocket:english_2026-04/alba")
++    canonical_voice = runtime.prepare_voice("pocket:english_2026-10/alba")
++    assert canonical_voice.metadata == voice.metadata
++    assert adapter.prepare_predefined_voice.call_count == 2
++    adapter.prepare_predefined_voice.assert_called_with("alba")
+     adapter.prepare_voice.assert_not_called()
+     assert voice.state is state
+     assert voice.metadata == {
+diff --git a/tests/test_package_boundary.py b/tests/test_package_boundary.py
+index 6037da1..ca04aaa 100644
+--- a/tests/test_package_boundary.py
++++ b/tests/test_package_boundary.py
+@@ -101,16 +101,16 @@ def test_cli_and_examples_do_not_import_private_onnxvoice_catalog_adapters() ->
+ def test_project_metadata_has_only_supported_engine_dependencies() -> None:
+     metadata = (ROOT / "pyproject.toml").read_text(encoding="utf-8").casefold()
+     assert all(name not in metadata for name in FORBIDDEN_IMPORTS)
+-    assert '"onnxvoice>=0.2.19,<0.3"' in metadata
+-    assert '"onnxvoice[cpu,pocket]>=0.2.19,<0.3"' in metadata
+-    assert '"onnxvoice[gpu,pocket]>=0.2.19,<0.3"' in metadata
++    assert '"onnxvoice>=0.2.20,<0.3"' in metadata
++    assert '"onnxvoice[cpu,pocket]>=0.2.20,<0.3"' in metadata
++    assert '"onnxvoice[gpu,pocket]>=0.2.20,<0.3"' in metadata
+     onnxvoice_minimums = re.findall(r'"onnxvoice(?:\[[^]]+\])?>=([^,<"]+)', metadata)
+     assert onnxvoice_minimums
+     assert '"voicefolio>=0.1.1,<0.2"' in metadata
+     assert '"voicefolio[playback]' not in metadata
+-    assert set(onnxvoice_minimums) == {"0.2.19"}
++    assert set(onnxvoice_minimums) == {"0.2.20"}
+     adapter = (PACKAGE / "_onnxvoice.py").read_text(encoding="utf-8")
+-    assert '_ONNXVOICE_MINIMUM_VERSION = "0.2.19"' in adapter
++    assert '_ONNXVOICE_MINIMUM_VERSION = "0.2.20"' in adapter
+
+
+ def test_managed_prompt_adapter_is_separate_from_onnxvoice_prompt_operations() -> None:
+@@ -128,7 +128,7 @@ def test_managed_prompt_adapter_is_separate_from_onnxvoice_prompt_operations() -
+ def test_onnxvoice_compatibility_workflow_covers_supported_versions() -> None:
+     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+
+-    assert 'onnxvoice-version: ["0.2.19"]' in workflow
++    assert 'onnxvoice-version: ["0.2.20"]' in workflow
+     for test_file in (
+         "tests/test_onnxvoice_boundary.py",
+         "tests/test_package_boundary.py",
+@@ -141,5 +141,5 @@ def test_onnxvoice_compatibility_workflow_covers_supported_versions() -> None:
+ def test_publish_workflow_requires_supported_onnxvoice_window() -> None:
+     workflow = (ROOT / ".github" / "workflows" / "python-publish.yml").read_text(encoding="utf-8")
+
+-    assert 'has_minimum([requirement], "onnxvoice", "0.2.19")' in workflow
++    assert 'has_minimum([requirement], "onnxvoice", "0.2.20")' in workflow
+     assert 'spec.operator == "<" and Version(spec.version) == Version("0.3")' in workflow
+diff --git a/tests/test_runtime_strict.py b/tests/test_runtime_strict.py
+index d4e9afa..1e709fc 100644
+--- a/tests/test_runtime_strict.py
++++ b/tests/test_runtime_strict.py
+@@ -447,7 +447,7 @@ def test_reference_voice_state_is_rejected_by_v2() -> None:
+     runtime, _, backend = make_runtime()
+     voice = make_voice(metadata={"kind": "reference"})
+
+-    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
++    with pytest.raises(InvalidVoiceError, match="catalogued predefined voice states"):
+         runtime.synthesize(
+             SynthesisRequest(id="reference", text="hello"),
+             voice=voice,
+@@ -461,7 +461,7 @@ def test_managed_reference_voice_state_is_rejected_by_v2() -> None:
+     runtime, _, backend = make_runtime()
+     voice = make_voice(metadata={"kind": "managed_reference"})
+
+-    with pytest.raises(InvalidVoiceError, match="native predefined voice states"):
++    with pytest.raises(InvalidVoiceError, match="catalogued predefined voice states"):
+         runtime.synthesize(
+             SynthesisRequest(id="managed", text="hello"),
+             voice=voice,
+diff --git a/tests/test_voice.py b/tests/test_voice.py
+index 75f80e6..e453172 100644
+--- a/tests/test_voice.py
++++ b/tests/test_voice.py
+@@ -158,6 +158,31 @@ def test_predefined_name_uses_runtime_preparation_without_wav_read() -> None:
+     }
+
+
++def test_provider_qualified_kokoro_voice_uses_catalog_state_without_wav() -> None:
++    runtime = MagicMock()
++    state = object()
++    runtime.prepare_predefined_voice.return_value = state
++    with patch("pocketsynth.voice._read_pcm_wav") as read_wav:
++        voice = prepare_voice(
++            runtime,
++            "kokoro:af_heart",
++            sample_rate=24000,
++            bundle_id="english_2026-10",
++            predefined_voices=("alba", "kokoro:af_heart"),
++        )
++
++    read_wav.assert_not_called()
++    runtime.prepare_predefined_voice.assert_called_once_with("kokoro:af_heart")
++    runtime.prepare_voice.assert_not_called()
++    assert voice.state is state
++    assert voice.identity == {
++        "kind": "predefined",
++        "bundle_id": "english_2026-10",
++        "name": "kokoro:af_heart",
++        "source_revision": None,
++    }
++
++
+ def test_unknown_bare_name_reports_bundle_voices_before_wav_read() -> None:
+     runtime = MagicMock()
+     with (
